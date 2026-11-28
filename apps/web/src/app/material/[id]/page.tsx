@@ -26,15 +26,21 @@ type TabKey = 'current' | 'bilingual' | 'dictation' | 'shadowing' | 'quiz';
 
 /**
  * 当前句展示下标（当前句 tab 永不落空态），优先级：播放中的激活句 →
- * 间隙期粘滞的上一激活句（精听不剧透下一句）→ 按定位值取落点句
+ * 间隙期粘滞的上一激活句（精听不剧透下一句）→ 按播放头取落点句
  * @param active 激活句下标（-1=间隙）
  * @param sticky 最近一次激活句下标（-1=进页后从未激活）
  * @param cues   句段数组（按 startMs 升序）
- * @param posMs  定位时间（毫秒，续播/深链落点）
+ * @param posMs  播放头时间（毫秒；进页首帧时钟未 tick 时为续播/深链定位值）
  */
 function displayCueIndex(active: number, sticky: number, cues: CueDTO[], posMs: number): number {
   if (active >= 0 && active < cues.length) return active;
-  if (sticky >= 0 && sticky < cues.length) return sticky;
+  if (sticky >= 0 && sticky < cues.length) {
+    // 粘滞句仅在其时间邻域（句内 + 其后紧邻间隙）内有效：暂停态远距离 seek
+    // 落进别的间隙时不显示与播放头无关的旧句，回退到落点句
+    const cue = cues[sticky]!;
+    const nextStart = cues[sticky + 1]?.startMs ?? Number.POSITIVE_INFINITY;
+    if (posMs >= cue.startMs && posMs < nextStart) return sticky;
+  }
   // 落点解析：命中 cue 区间直接用；落在句间间隙取下一句；落在片尾取末句
   const hit = findCueIndex(cues, posMs);
   if (hit >= 0) return hit;
@@ -63,6 +69,10 @@ export default function MaterialPage({
   const [tab, setTab] = useState<TabKey>('current');
   // 激活句订阅（仅取 activeCueIndex，粒度最小化）
   const activeCueIndex = usePlayer((s) => s.activeCueIndex);
+  /* 间隙期播放头订阅（0.5s 桶）：激活句内恒返回 -1，正常播放零额外渲染；
+     仅当播放头落入句间间隙时才以桶值跟随——暂停态远距 seek 落间隙后，
+     展示句需随播放头修正/恢复（见 displayCueIndex 的邻域守卫） */
+  const gapBucket = usePlayer((s) => (s.activeCueIndex >= 0 ? -1 : Math.floor(s.currentTimeMs / 500)));
   // 粘滞显示句下标（当前句 tab 用，渲染期派生见下方 displayIdx）
   const [stickyIdx, setStickyIdx] = useState(-1);
   const [lastMaterialId, setLastMaterialId] = useState(materialId);
@@ -170,12 +180,14 @@ export default function MaterialPage({
     setStickyIdx(activeCueIndex);
   }
 
-  // 当前句展示下标（当前句 tab 永不落空态）：激活句 → 粘滞上一句 → 定位落点句
+  /* 当前句展示下标（当前句 tab 永不落空态）：激活句 → 粘滞上一句 → 落点句。
+     gapBucket 仅作间隙期的重渲染触发器；播放头取当帧 store 精确值（首帧
+     时钟未 tick 时为 0，回落续播/深链定位值） */
   const displayIdx = displayCueIndex(
     activeCueIndex,
     lastMaterialId === materialId ? stickyIdx : -1,
     cues,
-    initialPositionMs
+    usePlayer.getState().currentTimeMs || initialPositionMs
   );
   // 空数组仅剩防御（骨架期已被 detail.isLoading 门挡住）
   const activeCue = cues[displayIdx] ?? null;
