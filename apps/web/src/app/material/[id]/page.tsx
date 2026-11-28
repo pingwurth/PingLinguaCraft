@@ -69,10 +69,13 @@ export default function MaterialPage({
   const [tab, setTab] = useState<TabKey>('current');
   // 激活句订阅（仅取 activeCueIndex，粒度最小化）
   const activeCueIndex = usePlayer((s) => s.activeCueIndex);
-  /* 间隙期播放头订阅（0.5s 桶）：激活句内恒返回 -1，正常播放零额外渲染；
-     仅当播放头落入句间间隙时才以桶值跟随——暂停态远距 seek 落间隙后，
-     展示句需随播放头修正/恢复（见 displayCueIndex 的邻域守卫） */
-  const gapBucket = usePlayer((s) => (s.activeCueIndex >= 0 ? -1 : Math.floor(s.currentTimeMs / 500)));
+  /* 间隙期播放头订阅（0.5s 桶，仅暂停态）：激活句内或播放中都恒 -1——播放
+     中落间隙的正确展示句在 activeCueIndex 跃迁那一帧已定，无需跟随，避免
+     整页（含双语精读大列表）在间隙期 2Hz 重渲染；仅暂停态落间隙时以桶值
+     跟随播放头（远距 seek 后展示句的修正/恢复，见邻域守卫） */
+  const gapBucket = usePlayer((s) =>
+    s.activeCueIndex >= 0 || s.isPlaying ? -1 : Math.floor(s.currentTimeMs / 500)
+  );
   // 粘滞显示句下标（当前句 tab 用，渲染期派生见下方 displayIdx）
   const [stickyIdx, setStickyIdx] = useState(-1);
   const [lastMaterialId, setLastMaterialId] = useState(materialId);
@@ -181,13 +184,14 @@ export default function MaterialPage({
   }
 
   /* 当前句展示下标（当前句 tab 永不落空态）：激活句 → 粘滞上一句 → 落点句。
-     gapBucket 仅作间隙期的重渲染触发器；播放头取当帧 store 精确值（首帧
-     时钟未 tick 时为 0，回落续播/深链定位值） */
+     gapBucket 仅作暂停态间隙的重渲染触发器；播放头取当帧 store 精确值——
+     换材首帧（lastMaterialId 未同步）store 可能残留旧材料播放头，显式回落
+     定位值，防闪一句无关句 */
   const displayIdx = displayCueIndex(
     activeCueIndex,
     lastMaterialId === materialId ? stickyIdx : -1,
     cues,
-    usePlayer.getState().currentTimeMs || initialPositionMs
+    (lastMaterialId === materialId ? usePlayer.getState().currentTimeMs : 0) || initialPositionMs
   );
   // 空数组仅剩防御（骨架期已被 detail.isLoading 门挡住）
   const activeCue = cues[displayIdx] ?? null;
