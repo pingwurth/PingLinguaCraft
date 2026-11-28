@@ -10,7 +10,8 @@
 
 import Link from 'next/link';
 import { use, useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { findCueIndex } from '@pinglc/core';
 import { Player } from '@/features/player/Player';
 import { CurrentSentenceTab } from '@/features/reading/CurrentSentenceTab';
 import { BilingualTab } from '@/features/reading/BilingualTab';
@@ -22,6 +23,24 @@ import { api, type CueDTO, type JobDTO, type MaterialDetail, type ProgressDTO } 
 
 /** 标签页标识（需求 7：当前句/双语精读/听写/跟读/测验） */
 type TabKey = 'current' | 'bilingual' | 'dictation' | 'shadowing' | 'quiz';
+
+/**
+ * 当前句展示下标（当前句 tab 永不落空态），优先级：播放中的激活句 →
+ * 间隙期粘滞的上一激活句（精听不剧透下一句）→ 按定位值取落点句
+ * @param active 激活句下标（-1=间隙）
+ * @param sticky 最近一次激活句下标（-1=进页后从未激活）
+ * @param cues   句段数组（按 startMs 升序）
+ * @param posMs  定位时间（毫秒，续播/深链落点）
+ */
+function displayCueIndex(active: number, sticky: number, cues: CueDTO[], posMs: number): number {
+  if (active >= 0 && active < cues.length) return active;
+  if (sticky >= 0 && sticky < cues.length) return sticky;
+  // 落点解析：命中 cue 区间直接用；落在句间间隙取下一句；落在片尾取末句
+  const hit = findCueIndex(cues, posMs);
+  if (hit >= 0) return hit;
+  const next = cues.findIndex((c) => c.startMs > posMs);
+  return next === -1 ? cues.length - 1 : next;
+}
 
 /**
  * 播放页
@@ -44,6 +63,9 @@ export default function MaterialPage({
   const [tab, setTab] = useState<TabKey>('current');
   // 激活句订阅（仅取 activeCueIndex，粒度最小化）
   const activeCueIndex = usePlayer((s) => s.activeCueIndex);
+  // 粘滞显示句下标（当前句 tab 用，渲染期派生见下方 displayIdx）
+  const [stickyIdx, setStickyIdx] = useState(-1);
+  const [lastMaterialId, setLastMaterialId] = useState(materialId);
 
   /* 材料详情（含进度） */
   const detail = useQuery({
@@ -52,16 +74,25 @@ export default function MaterialPage({
       api<{ material: MaterialDetail; progress: ProgressDTO | null }>(`/api/materials/${materialId}`),
   });
 
-  /* 句段全量 */
+  /* 句段全量（与 detail 并行发——不设 enabled 门：未 ready 时接口返回空数组；
+     去掉门才不会形成「详情→cues」串行瀑布）。
+     staleTime：句段是低频变更数据，页面间往返直接命中缓存不重拉全量
+     （1385 句材料不秒回）；变更走各 mutation 的 invalidate 刷新。
+     仅有数据才长缓存：processing 期接口回空数组，若同样缓存 10 分钟新鲜，
+     任务在离开页面期间完成（hasActiveJob 跃迁检测不触发、invalidate 不跑），
+     回页在 staleTime 窗口内命中旧空缓存——ready 了却渲染不出字幕 */
+  const qc = useQueryClient();
   const cuesQuery = useQuery({
     queryKey: ['cues', materialId],
     queryFn: () => api<{ cues: CueDTO[] }>(`/api/materials/${materialId}/cues`),
-    enabled: detail.data?.material.subtitleStatus === 'ready',
+    staleTime:
+      (qc.getQueryData<{ cues: CueDTO[] }>(['cues', materialId])?.cues.length ?? 0) > 0 ? 10 * 60_000 : 0,
   });
 
-  /* 字幕处理中：任务进度轮询（导入/重STT/重译） */
+  /* 字幕处理中：任务进度轮询（导入/重STT/重译）。queryKey 与 BilingualTab
+     一致（['jobs', materialId]）——切 tab 复用同一 observer，不重复请求 */
   const jobs = useQuery({
-    queryKey: ['jobs', materialId, 'processing'],
+    queryKey: ['jobs', materialId],
     queryFn: () => api<{ jobs: JobDTO[] }>(`/api/jobs?materialId=${materialId}`),
     enabled: detail.data?.material.subtitleStatus === 'processing',
     // 只要材料还处于 processing 就持续轮询：任务入队有时延，首次轮询列表为空
@@ -76,9 +107,12 @@ export default function MaterialPage({
   useEffect(() => {
     if (hadActiveJobRef.current && !hasActiveJob && jobs.isSuccess) {
       void detail.refetch();
+      // cues 无 enabled 门后，processing 期间缓存的是空数组——任务到终态
+      // 必须一并失效，字幕生成完才能自动出现
+      void qc.invalidateQueries({ queryKey: ['cues', materialId] });
     }
     hadActiveJobRef.current = hasActiveJob;
-  }, [hasActiveJob, jobs.isSuccess, detail]);
+  }, [hasActiveJob, jobs.isSuccess, detail, qc, materialId]);
   // 失败任务仍在列表中（failed 不过滤）：直接可见，立即刷新详情展示失败态
   useEffect(() => {
     if (jobs.data?.jobs.some((j) => j.status === 'failed')) {
@@ -87,7 +121,29 @@ export default function MaterialPage({
   }, [jobs.data, detail]);
 
   if (detail.isLoading) {
-    return <div className="p-10 text-center text-sm text-muted-foreground">装载中…</div>;
+    /* 骨架屏：与最终页面同形状（标题行 + 播放器 + 标签条 + 文案区），首帧
+       即有结构，替代单行「装载中…」文案（本页纯 client，loading.tsx 只覆盖
+       RSC 阶段，帮不上客户端 fetch） */
+    return (
+      <div className="mx-auto w-full max-w-6xl px-3 pb-8 pt-3 md:px-8 md:pt-6">
+        {/* 标题行占位 */}
+        <div className="mb-3 h-6 w-2/5 animate-pulse rounded bg-muted" />
+        {/* 播放器占位（与音频衬面同量级高度） */}
+        <div className="h-28 animate-pulse rounded-md bg-muted md:h-36" />
+        {/* 标签条占位（5 个标签） */}
+        <div className="mt-3 flex gap-6">
+          {Array.from({ length: 5 }, (_, i) => (
+            <div key={i} className="h-5 w-14 animate-pulse rounded bg-muted" />
+          ))}
+        </div>
+        {/* 文案区占位 */}
+        <div className="mt-6 space-y-3">
+          <div className="h-4 w-4/5 animate-pulse rounded bg-muted" />
+          <div className="h-4 w-3/5 animate-pulse rounded bg-muted" />
+          <div className="h-4 w-2/3 animate-pulse rounded bg-muted" />
+        </div>
+      </div>
+    );
   }
   if (detail.isError || !detail.data) {
     return <div className="p-10 text-center text-sm text-destructive">材料不存在</div>;
@@ -95,7 +151,6 @@ export default function MaterialPage({
 
   const { material, progress } = detail.data;
   const cues = cuesQuery.data?.cues ?? [];
-  const activeCue = activeCueIndex >= 0 ? (cues[activeCueIndex] ?? null) : null;
   const activeJob = jobs.data?.jobs.find((j) => j.status === 'queued' || j.status === 'running');
 
   /* 定位值：深链优先，无深链回落续播位置（上界夹取在 Player 内统一处理，
@@ -104,6 +159,26 @@ export default function MaterialPage({
    * 深链目标句跳丢） */
   const fromDeepLink = rawDeepLinkMs > 0;
   const initialPositionMs = fromDeepLink ? rawDeepLinkMs : (progress?.lastPositionMs ?? 0);
+
+  /* 粘滞句渲染期派生（官方「响应变化调整 state」模式）：用 effect 晚一帧，
+     同路由换材首渲染会拿旧材句号索引新 cues（StreamPlayer 换材同步清的同一陷阱）。
+     换材时 setStickyIdx(-1) 触发立即重渲染，本帧生效值用守卫兜住 */
+  if (lastMaterialId !== materialId) {
+    setLastMaterialId(materialId);
+    setStickyIdx(-1);
+  } else if (activeCueIndex >= 0 && activeCueIndex < cues.length && activeCueIndex !== stickyIdx) {
+    setStickyIdx(activeCueIndex);
+  }
+
+  // 当前句展示下标（当前句 tab 永不落空态）：激活句 → 粘滞上一句 → 定位落点句
+  const displayIdx = displayCueIndex(
+    activeCueIndex,
+    lastMaterialId === materialId ? stickyIdx : -1,
+    cues,
+    initialPositionMs
+  );
+  // 空数组仅剩防御（骨架期已被 detail.isLoading 门挡住）
+  const activeCue = cues[displayIdx] ?? null;
 
   return (
     /* 播放页容器：移动单列 / 桌面左右分栏 */
@@ -175,7 +250,7 @@ export default function MaterialPage({
 
           {/* 标签内容 */}
           <div className="min-h-50dvh">
-            {tab === 'current' && <CurrentSentenceTab cue={activeCue} materialId={materialId} />}
+            {tab === 'current' && <CurrentSentenceTab cue={activeCue} index={displayIdx} materialId={materialId} />}
             {tab === 'bilingual' && <BilingualTab cues={cues} material={material} />}
             {tab === 'dictation' && <DictationTab cues={cues} />}
             {tab === 'shadowing' && <ShadowingTab cues={cues} />}

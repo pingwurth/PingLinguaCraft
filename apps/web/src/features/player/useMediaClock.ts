@@ -39,6 +39,10 @@ export function useMediaClock<T extends HTMLMediaElement>(mediaRef: React.RefObj
       seekFlag = true;
     };
     media.addEventListener('seeking', onSeeking);
+    // 挂载即对账 isPlaying：store 是模块单例，上个页面卸载时 effect 清理先于
+    // 媒体元素移除，pause 事件无人接收会残留 true（按钮显暂停图标、实际未播，
+    // 且首次点击只播不改图标）——以元素真实状态为准覆盖
+    usePlayer.getState().setPlaying(!media.paused);
 
     const tick = () => {
       rafId = requestAnimationFrame(tick);
@@ -118,6 +122,9 @@ export function useMediaClock<T extends HTMLMediaElement>(mediaRef: React.RefObj
     return () => {
       cancelAnimationFrame(rafId);
       media.removeEventListener('seeking', onSeeking);
+      // 卸载即清播放态：元素脱离 DOM 时浏览器暂停它，但 pause 事件派发在本
+      // 清理之后已无人监听——不等下一次挂载对账，直接关掉残留窗口期
+      usePlayer.getState().setPlaying(false);
     };
   }, [mediaRef]);
 }

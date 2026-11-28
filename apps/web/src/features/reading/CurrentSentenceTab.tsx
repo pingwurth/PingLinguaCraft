@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { extractWords } from '@pinglc/core';
 import { usePlayer } from '@/features/player/store';
 import { MarkdownView } from '@/components/MarkdownView';
@@ -18,11 +18,19 @@ import { api, type CueDTO } from '@/lib/api';
 
 /**
  * 当前句标签页
- * @param props.cue 当前激活句段（null 时显示空态）
+ * @param props.cue 展示句段（页面层三级回退派生，正常路径不为 null；null 仅剩字幕未就绪的防御空态）
+ * @param props.index 展示句下标（间隙期为粘滞句，页面层派生；用于「第 X 句」标签）
  * @param props.materialId 材料 id
  */
-export function CurrentSentenceTab({ cue, materialId }: { cue: CueDTO | null; materialId: number }) {
-  const activeCueIndex = usePlayer((s) => s.activeCueIndex);
+export function CurrentSentenceTab({
+  cue,
+  index,
+  materialId,
+}: {
+  cue: CueDTO | null;
+  index: number;
+  materialId: number;
+}) {
   const [noteEdit, setNoteEdit] = useState(false);
   const [note, setNote] = useState<string>('');
   const [noteLoadedFor, setNoteLoadedFor] = useState<number>(-1);
@@ -52,10 +60,15 @@ export function CurrentSentenceTab({ cue, materialId }: { cue: CueDTO | null; ma
   };
 
   /** 保存笔记 */
+  const qc = useQueryClient();
   const saveNote = useMutation({
     mutationFn: (md: string) =>
       api(`/api/cues/${cue!.id}`, { method: 'PATCH', body: JSON.stringify({ noteMd: md }) }),
     onSuccess: () => {
+      // 失效缓存让 notePreview（读缓存里的 cue.noteMd）同步刷新——旧实现不
+      // invalidate，保存后预览停在旧值直到下次全量重拉。key 用 materialId prop
+      // 单源（cue!.materialId 是第二来源，mutation 结束时 cue 可能已为 null）
+      void qc.invalidateQueries({ queryKey: ['cues', materialId] });
       setNoteEdit(false);
       setToast('笔记已保存');
       setTimeout(() => setToast(''), 1500);
@@ -150,10 +163,10 @@ export function CurrentSentenceTab({ cue, materialId }: { cue: CueDTO | null; ma
 
   if (!cue) {
     return (
-      /* 空态：播放间隙 */
+      /* 防御空态：仅字幕数据未就绪时会到（展示句已由页面层三级回退保证） */
       <div className="flex flex-col items-center py-16 text-muted-foreground">
         <span className="material-symbols-outlined mb-2 text-3xl">graphic_eq</span>
-        <p className="text-sm">播放中，等待当前句…</p>
+        <p className="text-sm">字幕尚未就绪…</p>
       </div>
     );
   }
@@ -199,7 +212,7 @@ export function CurrentSentenceTab({ cue, materialId }: { cue: CueDTO | null; ma
           onClick={() => void ensureLevel()}
         />
         <span className="ml-auto self-center text-xs text-ochre">
-          第 {activeCueIndex + 1} 句
+          第 {index + 1} 句
           {cue.sttConfidence != null && ` · 置信 ${Math.round(cue.sttConfidence * 100)}%`}
         </span>
       </div>
