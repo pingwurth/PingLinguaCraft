@@ -7,16 +7,24 @@
  *   跟播只滚容器不动页面；用户滚轮/触摸浏览期间自动让位，停手片刻恢复跟随
  * - 逐条工坊操作：弹窗编辑原文/译文/时间（±100ms 步进）、试听入点~出点后
  *   回位暂停、单句重译（中英互译）、单句重 STT、下方插入、删除
- * - 卷级操作：导入字幕（整体替换）、导出（srt/vtt × en/zh/双语）、整卷重译、整卷重 STT
+ * - 卷级操作（导入字幕/导出/整卷重译/重 STT）收在桌面工具条（<md 隐藏——移动端
+ *   入口是精读页顶栏 ⋮ 的「更多」抽屉），动作与口径单源 useMaterialActions，
+ *   跟播开关状态在页面层（props 下发，切页签不丢）
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { usePlayer } from '@/features/player/store';
-import { api, type CueDTO, type JobDTO, type MaterialDetail } from '@/lib/api';
+import { api, type CueDTO, type MaterialDetail } from '@/lib/api';
 import { FOCUSABLE_SELECTOR } from '@/lib/focus';
 import { INPUT_CLS } from '@/lib/ui-classes';
+import {
+  IMPORT_SUBTITLES_WARNING,
+  RESTT_WARNING,
+  subtitleExportUrl,
+  type MaterialActions,
+} from './useMaterialActions';
 
 /**
  * 用户浏览让位窗口（毫秒）：字幕区内滚轮/触摸浏览期间跟播滚动暂停，
@@ -30,13 +38,26 @@ const followHoldUntil = { at: 0 };
  * 双语精读标签页
  * @param props.cues    句段列表
  * @param props.material 材料详情
+ * @param props.follow 跟播开关（状态在页面层，抽屉与工具条同一份）
+ * @param props.onFollowChange 跟播开关回调
+ * @param props.actions 卷级动作单源（useMaterialActions，页面层调用后下发）
  */
-export function BilingualTab({ cues, material }: { cues: CueDTO[]; material: MaterialDetail }) {
+export function BilingualTab({
+  cues,
+  material,
+  follow,
+  onFollowChange,
+  actions,
+}: {
+  cues: CueDTO[];
+  material: MaterialDetail;
+  follow: boolean;
+  onFollowChange: (v: boolean) => void;
+  actions: MaterialActions;
+}) {
   const activeCueIndex = usePlayer((s) => s.activeCueIndex);
   const listRef = useRef<HTMLDivElement>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [follow, setFollow] = useState(true);
-  const qc = useQueryClient();
 
   /* follow/editingId 的 ref 镜像：滚动函数被切句 effect 与让位回弹计时器
      共用，后者闭包里的 React state 会过期，统一读 ref 取最新值 */
@@ -92,20 +113,9 @@ export function BilingualTab({ cues, material }: { cues: CueDTO[]; material: Mat
     };
   }, [scrollActiveIntoView]);
 
-  /* 活跃任务（卷级重译/重 STT 的进度显示） */
-  const activeJobs = useQuery({
-    queryKey: ['jobs', material.id],
-    queryFn: () => api<{ jobs: JobDTO[] }>(`/api/jobs?materialId=${material.id}`),
-    refetchInterval: (q) =>
-      q.state.data?.jobs.some((j) => j.status === 'queued' || j.status === 'running') ? 1500 : false,
-  });
-  const runningJob = activeJobs.data?.jobs.find((j) => j.status === 'queued' || j.status === 'running');
-
-  /* 句段刷新（工坊编辑/任务完成后重拉） */
-  const refresh = () => {
-    void qc.invalidateQueries({ queryKey: ['cues', material.id] });
-    void activeJobs.refetch();
-  };
+  /* 活跃任务/卷级动作/句段刷新全部来自 actions（useMaterialActions 单源），
+     本组件只保留句级 mutation；refresh 别名沿用既有 onSuccess 写法 */
+  const refresh = actions.refresh;
 
   /** 句段操作失败的统一提示：低频操作用 alert（错误文案来自 api() 统一契约），
    *  此前五个 mutation 只有 onSuccess——删除/插入/重译失败界面毫无反馈，用户
@@ -130,6 +140,7 @@ export function BilingualTab({ cues, material }: { cues: CueDTO[]; material: Mat
     onError: opAlert('重听转写'),
   });
 
+
   /** 删除句段 */
   const removeCue = useMutation({
     mutationFn: (id: number) => api(`/api/cues/${id}`, { method: 'DELETE' }),
@@ -148,26 +159,16 @@ export function BilingualTab({ cues, material }: { cues: CueDTO[]; material: Mat
     onError: opAlert('插入句段'),
   });
 
-  /** 卷级操作 */
-  const materialAction = useMutation({
-    mutationFn: (v: { action: 'restt' | 'retranslate'; force?: boolean }) =>
-      api<{ jobId: string }>(`/api/materials/${material.id}/${v.action}`, {
-        method: 'POST',
-        body: JSON.stringify({ force: v.force }),
-      }),
-    onSuccess: refresh,
-    onError: opAlert('卷级操作'),
-  });
-
   return (
     /* 精读容器：卷级工具条 + 滚动句列表 */
     <div className="flex flex-col py-2">
-      {/* 卷级工具条（随文流不吸顶——页签条的吸顶由页面层粘滞块承担，
-          此处原 sticky 偏移在桌面端也会被壳层顶栏盖住，本就无效） */}
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        {/* 跟播开关（浏览让位期间半透明示意：跟播仍开，停手片刻自动追上） */}
+      {/* 卷级工具条（仅桌面 ≥md：移动端入口是精读页顶栏 ⋮ 的「更多」抽屉；
+          随文流不吸顶——页签条的吸顶由页面层粘滞块承担，此处原 sticky 偏移
+          在桌面端也会被壳层顶栏盖住，本就无效） */}
+      <div className="mb-3 hidden flex-wrap items-center gap-2 md:flex">
+        {/* 跟播开关（状态在页面层；浏览让位期间半透明示意：跟播仍开，停手片刻自动追上） */}
         <button
-          onClick={() => setFollow((v) => !v)}
+          onClick={() => onFollowChange(!follow)}
           title={followHeld ? '浏览中，跟播暂让位；停手片刻自动恢复跟随' : '跟播：激活句自动居中'}
           className={`flex items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md transition-opacity ${
             follow ? 'text-shell-seal' : 'text-on-surface-variant'
@@ -176,78 +177,81 @@ export function BilingualTab({ cues, material }: { cues: CueDTO[]; material: Mat
           <span className="material-symbols-outlined text-sm">{follow ? 'lock' : 'lock_open'}</span>
           跟播
         </button>
-        {/* 导入字幕 */}
-        <label className="flex cursor-pointer items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high">
+        {/* 导入字幕（警示文案单源 useMaterialActions；有任务时置灰——接口无并发闸） */}
+        <label
+          className={`flex cursor-pointer items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high ${
+            actions.busy ? 'pointer-events-none opacity-40' : ''
+          }`}
+          aria-disabled={actions.busy}
+        >
           <span className="material-symbols-outlined text-sm">upload</span>
           导入字幕
           <input
             type="file"
             accept=".srt,.vtt,text/plain"
             className="hidden"
+            tabIndex={-1}
             onChange={async (e) => {
               const f = e.target.files?.[0];
+              e.target.value = '';
               if (!f) return;
-              if (!confirm('导入将整体替换现有字幕（含人工纠错），确定？')) return;
-              const content = await f.text();
+              if (!confirm(`${IMPORT_SUBTITLES_WARNING}，确定？`)) return;
               try {
-                await api(`/api/materials/${material.id}/subtitles`, {
-                  method: 'POST',
-                  body: JSON.stringify({ content, retranslate: true }),
-                });
-                refresh();
+                await actions.importSubtitles(f);
               } catch (err) {
                 alert(err instanceof Error ? err.message : '导入失败');
               }
-              e.target.value = '';
             }}
           />
         </label>
-        {/* 导出字幕：srt 双语（下拉细分 M2） */}
+        {/* 导出字幕：srt 双语（地址单源 subtitleExportUrl；下拉细分 M2） */}
         <a
-          href={`/api/materials/${material.id}/subtitles?format=srt&mode=bilingual`}
+          href={subtitleExportUrl(material.id, 'srt', 'bilingual')}
           className="flex items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
         >
           <span className="material-symbols-outlined text-sm">download</span>
           导出 SRT
         </a>
         <a
-          href={`/api/materials/${material.id}/subtitles?format=vtt&mode=bilingual`}
+          href={subtitleExportUrl(material.id, 'vtt', 'bilingual')}
           className="flex items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
         >
           导出 VTT
         </a>
-        {/* 卷级重译 / 重 STT */}
+        {/* 卷级重译 / 重 STT（有任务时置灰，防重复建任务） */}
         <button
-          onClick={() => materialAction.mutate({ action: 'retranslate', force: true })}
-          className="flex items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
+          onClick={() => actions.startRetranslate()}
+          disabled={actions.busy}
+          className="flex items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40"
         >
           <span className="material-symbols-outlined text-sm">translate</span>
           整卷重译
         </button>
         <button
           onClick={() => {
-            if (confirm('整卷重新 STT 将替换全部原文与词级时间戳（译文丢弃），确定？')) {
-              materialAction.mutate({ action: 'restt' });
+            if (confirm(`${RESTT_WARNING}，确定？`)) {
+              actions.startRestt();
             }
           }}
-          className="flex items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
+          disabled={actions.busy}
+          className="flex items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40"
         >
           <span className="material-symbols-outlined text-sm">graphic_eq</span>
           重新 STT
         </button>
       </div>
 
-      {/* 活跃任务进度条 */}
-      {runningJob && (
-        <div className="mb-3 rounded-[8px] bg-surface-container-lowest px-3 py-2 shadow-sm">
+      {/* 活跃任务进度条（仅桌面：移动端由页面层粘滞块底缘的进度线承担） */}
+      {actions.runningJob && (
+        <div className="mb-3 hidden rounded-[8px] bg-surface-container-lowest px-3 py-2 shadow-sm md:block">
           <div className="flex items-center justify-between text-label-md text-ochre">
-            <span className="truncate">{runningJob.message ?? runningJob.type}</span>
-            <span className="tabular-nums">{Math.round(runningJob.progress * 100)}%</span>
+            <span className="truncate">{actions.runningJob.message ?? actions.runningJob.type}</span>
+            <span className="tabular-nums">{Math.round(actions.runningJob.progress * 100)}%</span>
           </div>
           <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-container-highest">
             <div
               className="h-full rounded-full bg-primary transition-all duration-500"
-              style={{ width: `${Math.max(3, runningJob.progress * 100)}%` }}
+              style={{ width: `${Math.max(3, actions.runningJob.progress * 100)}%` }}
             />
           </div>
         </div>

@@ -166,6 +166,10 @@
 
   /* 动画：控制条渐隐等过渡 */
   --animate-fade: fade 0.3s ease;
+  /* 底部抽屉进场：遮罩淡入 / 面板上滑（精读页「更多」抽屉）。退场刻意无动画：
+     animationend 在「减弱动态效果」下不触发，等它卸载会卡死 */
+  --animate-scrim-in: scrim-in 0.2s ease;
+  --animate-sheet-up: sheet-up 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 /* ---------------------------------------------------------------------------
@@ -213,6 +217,24 @@
   }
   to {
     opacity: 0;
+  }
+}
+
+/* 底部抽屉进场关键帧（遮罩淡入 / 面板上滑，见 --animate-scrim-in / --animate-sheet-up） */
+@keyframes scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
   }
 }
 

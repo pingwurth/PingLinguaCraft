@@ -9,7 +9,8 @@
  * 桌面端同为单列居中（max-w-6xl），不分栏。
  * 视觉：案头壳稿冷灰词汇（bg-surface 页底 + surface-container 卡族 + 深朱/竹青强调），
  * 与首页/藏经阁/导入向导同构。
- * 字幕未就绪时显示处理进度（任务轮询）。
+ * 字幕未就绪时显示处理进度（任务轮询）；移动端顶栏 ⋮ 开合卷内工坊抽屉（MoreSheet，
+ * 卷级操作单源 useMaterialActions，跟播开关状态也在页面层——切页签不丢）。
  */
 
 import Link from 'next/link';
@@ -19,6 +20,8 @@ import { findCueIndex } from '@pinglc/core';
 import { Player } from '@/features/player/Player';
 import { CurrentSentenceTab } from '@/features/reading/CurrentSentenceTab';
 import { BilingualTab } from '@/features/reading/BilingualTab';
+import { MoreSheet } from '@/features/reading/MoreSheet';
+import { isJobActive, useMaterialActions } from '@/features/reading/useMaterialActions';
 import { DictationTab } from '@/features/practice/DictationTab';
 import { ShadowingTab } from '@/features/practice/ShadowingTab';
 import { QuizTab } from '@/features/practice/QuizTab';
@@ -98,6 +101,16 @@ export default function MaterialPage({
   // 粘滞显示句下标（当前句 tab 用，渲染期派生见下方 displayIdx）
   const [stickyIdx, setStickyIdx] = useState(-1);
   const [lastMaterialId, setLastMaterialId] = useState(materialId);
+  /* 卷内工坊抽屉开合（顶栏 ⋮ 派发 pinglc:material-more，壳层只广播意图） */
+  const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => {
+    const onMore = () => setMoreOpen((v) => !v);
+    window.addEventListener('pinglc:material-more', onMore);
+    return () => window.removeEventListener('pinglc:material-more', onMore);
+  }, []);
+  /* 跟播开关状态上提页面层：原在 BilingualTab 局部，切页签重挂即丢；
+     抽屉与桌面工具条共用同一份，换材随下方 lastMaterialId 分支复位 */
+  const [follow, setFollow] = useState(true);
 
   /* 材料详情（含进度） */
   const detail = useQuery({
@@ -129,8 +142,9 @@ export default function MaterialPage({
       (qc.getQueryData<{ cues: CueDTO[] }>(['cues', materialId])?.cues.length ?? 0) > 0 ? 10 * 60_000 : 0,
   });
 
-  /* 字幕处理中：任务进度轮询（导入/重STT/重译）。queryKey 与 BilingualTab
-     一致（['jobs', materialId]）——切 tab 复用同一 observer，不重复请求 */
+  /* 字幕处理中：任务进度轮询（导入/重STT/重译）。queryKey 与 useMaterialActions
+     一致（['jobs', materialId]）——同 key 共享缓存，两观察者互补启用（processing
+     期间本查询轮询，就绪态由 hook 轮询） */
   const jobs = useQuery({
     queryKey: ['jobs', materialId],
     queryFn: () => api<{ jobs: JobDTO[] }>(`/api/jobs?materialId=${materialId}`),
@@ -139,10 +153,15 @@ export default function MaterialPage({
     // 不能停（旧逻辑按「列表无活跃任务」停轮询，队还没排上就永久冻结在 0%）
     refetchInterval: () => (detail.data?.material.subtitleStatus === 'processing' ? 1500 : false),
   });
+  /* 卷级动作单源（移动端抽屉与桌面工具条共用）：活跃任务/导入/整卷重译/重 STT。
+     不放开本页 jobs 查询的 enabled 闸门——本页还有「见失败任务即刷详情」的
+     effect，而失败任务行永不清理且 detail 每渲染换新引用，闸门一开任何有过
+     失败任务的材料会在每次切句时重拉详情 */
+  const actions = useMaterialActions(materialId, detail.data?.material.subtitleStatus === 'processing');
   // 活跃任务「有 → 无」跃迁 = 到终态：succeeded 不在 /api/jobs?materialId= 的
   // 过滤结果里（只回 queued/running/failed），成功路径只能靠跃迁检测触发详情
   // 刷新（旧逻辑等 succeeded 出现，永远等不到，页面冻结全靠窗口聚焦意外 refetch）
-  const hasActiveJob = jobs.data?.jobs.some((j) => j.status === 'queued' || j.status === 'running') ?? false;
+  const hasActiveJob = jobs.data?.jobs.some(isJobActive) ?? false;
   const hadActiveJobRef = useRef(false);
   useEffect(() => {
     if (hadActiveJobRef.current && !hasActiveJob && jobs.isSuccess) {
@@ -197,7 +216,7 @@ export default function MaterialPage({
 
   const { material, progress } = detail.data;
   const cues = cuesQuery.data?.cues ?? [];
-  const activeJob = jobs.data?.jobs.find((j) => j.status === 'queued' || j.status === 'running');
+  const activeJob = jobs.data?.jobs.find(isJobActive);
 
   /* 展示元单源：来源类型（未知类型回退音频，与首页行卡同口径）+ 所属卷名 + 上次研习三态 */
   const src = SOURCE_META[material.sourceType] ?? SOURCE_META.audio!;
@@ -218,6 +237,8 @@ export default function MaterialPage({
   if (lastMaterialId !== materialId) {
     setLastMaterialId(materialId);
     setStickyIdx(-1);
+    setFollow(true); // 跟播开关随材料复位（状态上提后跨页签保持，跨材料不延续）
+    setMoreOpen(false); // 抽屉不跨材料延续
   } else if (activeCueIndex >= 0 && activeCueIndex < cues.length && activeCueIndex !== stickyIdx) {
     setStickyIdx(activeCueIndex);
   }
@@ -344,7 +365,32 @@ export default function MaterialPage({
               ))}
             </nav>
           )}
+
+          {/* 移动端任务进度线：字幕就绪且整卷任务在跑——整卷重译不翻 processing，
+              页面级处理面板不出现，从任意页签/抽屉触发后靠这条线与双语精读进度条
+              反馈；桌面走双语精读工具条下的进度条（md:hidden） */}
+          {material.subtitleStatus === 'ready' && actions.runningJob && (
+            <div className="mt-1 h-[3px] overflow-hidden rounded-full bg-surface-container-highest md:hidden">
+              <div
+                className="h-full rounded-full bg-primary transition-all duration-500"
+                style={{ width: `${Math.max(3, actions.runningJob.progress * 100)}%` }}
+              />
+            </div>
+          )}
         </div>
+
+        {/* 移动端「更多」抽屉（顶栏 ⋮ 开合；条件挂载，关闭即卸载复位内部状态。
+            fixed z-50 直接参与根层叠上下文，盖住粘滞块 z-20 / 顶栏底栏 z-30 /
+            侍读悬浮球 z-40，无需 portal） */}
+        {moreOpen && (
+          <MoreSheet
+            material={material}
+            actions={actions}
+            follow={follow}
+            onFollowChange={setFollow}
+            onClose={() => setMoreOpen(false)}
+          />
+        )}
 
         {/* 字幕未就绪：处理进度面板；就绪：页签内容 */}
         {material.subtitleStatus !== 'ready' ? (
@@ -357,7 +403,9 @@ export default function MaterialPage({
         ) : (
           <div className="min-h-50dvh">
             {tab === 'current' && <CurrentSentenceTab cue={activeCue} index={displayIdx} materialId={materialId} />}
-            {tab === 'bilingual' && <BilingualTab cues={cues} material={material} />}
+            {tab === 'bilingual' && (
+              <BilingualTab cues={cues} material={material} follow={follow} onFollowChange={setFollow} actions={actions} />
+            )}
             {tab === 'dictation' && <DictationTab cues={cues} />}
             {tab === 'shadowing' && <ShadowingTab cues={cues} />}
             {tab === 'quiz' && <QuizTab materialId={materialId} />}

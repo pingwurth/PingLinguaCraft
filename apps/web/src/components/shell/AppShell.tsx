@@ -4,7 +4,8 @@
  * 应用外壳（AppShell）
  *
  * 响应式双形态，UI 与 PC 端完全同构（同一导航条目、同一案头壳稿视觉）：
- * - 移动端（<md）：固定顶栏（品牌区 + 检索 / 导入 / 我的三入口）+ 5-tab 底部导航
+ * - 移动端（<md）：固定顶栏（品牌区 + 检索 / 导入 / 我的三入口；精读播放页
+ *   /material/[id] 的「导入」换 ⋮ 更多操作，开合卷内工坊抽屉）+ 5-tab 底部导航
  *   （藏经阁库/语流听席/文墨词札/演练闯关/静思复习——与桌面侧栏五条目一一对应；
  *   「我的」由顶栏头像承担，与桌面「设置入口在顶栏头像」一致）；
  *   检索入口打开全屏检索浮层（MobileSearch）
@@ -119,6 +120,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   /* 移动端全屏检索浮层开合（顶栏放大镜入口） */
   const [searchOpen, setSearchOpen] = useState(false);
+  /* 精读播放页（/material/[id]；闯关等子路由不命中）：顶栏「导入」让位给
+     ⋮ 更多操作——卷级操作抽屉是材料页自身的事，壳层只广播意图事件，
+     开合与内容由 material/[id] 页接住（与播放器 pinglc:seek 同一命令通道） */
+  const isMaterialStudyPage = /^\/material\/\d+$/.test(pathname);
 
   /* 壳层统计：与首页共享 ['home'] 查询缓存（首页零额外请求；其余页面补一次本地聚合查询）。
    * staleTime 60s：壳层常驻每个路由都挂着，不设 stale 的话窗口每次重新聚焦都
@@ -231,7 +236,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex h-16 items-center justify-between px-4">
             {/* 品牌区（ShellBrand 单源）：与桌面侧栏同款，点击回首页（案头今研） */}
             <ShellBrand />
-            {/* 右侧三入口：检索 / 导入 / 我的（44px 触控目标；检索打开全屏浮层） */}
+            {/* 右侧三入口：检索 / 导入（精读页换 ⋮）/ 我的（44px 触控目标；检索打开全屏浮层） */}
             <div className="flex items-center gap-1">
               {/* 检索入口：放大镜，打开全屏检索浮层 */}
               <button
@@ -242,14 +247,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <span className="material-symbols-outlined text-[22px]">search</span>
               </button>
-              {/* 导入入口：图标按钮 → 导入向导 */}
-              <Link
-                href="/import"
-                aria-label="导入新材料"
-                className="flex size-11 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
-              >
-                <span className="material-symbols-outlined text-[22px]">add_circle</span>
-              </Link>
+              {/* 精读播放页：⋮ 更多操作 → 派发意图事件，卷内工坊抽屉由材料页渲染 */}
+              {isMaterialStudyPage ? (
+                <button
+                  type="button"
+                  aria-label="更多操作"
+                  aria-haspopup="dialog"
+                  onClick={() => window.dispatchEvent(new CustomEvent('pinglc:material-more'))}
+                  className="flex size-11 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+                >
+                  <span className="material-symbols-outlined text-[22px]">more_vert</span>
+                </button>
+              ) : (
+                /* 其余页面：导入入口 → 导入向导 */
+                <Link
+                  href="/import"
+                  aria-label="导入新材料"
+                  className="flex size-11 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+                >
+                  <span className="material-symbols-outlined text-[22px]">add_circle</span>
+                </Link>
+              )}
               {/* 我的入口：深朱印章头像（与桌面顶栏头像同款）→ 设置页 */}
               <Link href="/settings" aria-label="我的 · 设置" className="flex size-11 items-center justify-center">
                 <span className="flex size-8 items-center justify-center rounded-xl bg-shell-seal">
