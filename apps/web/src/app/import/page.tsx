@@ -7,16 +7,21 @@
  * - 本地文件：音视频（+可选字幕文件，有字幕免 STT）
  * - 链接：YouTube/Bilibili/TED/RSS（yt-dlp 下载，顺带抓官方英文字幕）
  * - 文本：粘贴英文文本 → 自动分句 → TTS 生成音频
- * 公共：选择目标材料集（或快速新建）
+ * 公共：选择目标材料集（或快速新建）；译文开关（默认开）+ 翻译档案临时选择
+ * （三页签共用；关闭后可在工坊单句/整卷补译）
  * 工作流程指引弹窗：首访自动展示三场景流程图与在线 TTS/STT 服务推荐，
  * 页头帮助键可随时重看（localStorage 记忆已读）
+ * 视觉：案头壳稿冷灰词汇（bg-surface 页底 + surface-container 卡族 + 深朱主按钮），
+ * 与首页/藏经阁同构
  */
 
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, type Collection, type JobDTO } from '@/lib/api';
+import { api, type Collection, type JobDTO, type ProviderDTO } from '@/lib/api';
 import { FOCUSABLE_SELECTOR } from '@/lib/focus';
+import { progressTone } from '@/lib/format';
+import { INPUT_CLS } from '@/lib/ui-classes';
 
 /** 导入路径 tab */
 type ImportKind = 'file' | 'link' | 'text';
@@ -98,7 +103,7 @@ const STT_SITES: ReadonlyArray<readonly [string, string]> = [
  */
 export default function ImportPage() {
   return (
-    <Suspense fallback={<div className="p-10 text-center text-sm text-muted-foreground">装载中…</div>}>
+    <Suspense fallback={<div className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</div>}>
       <ImportWizard />
     </Suspense>
   );
@@ -119,6 +124,10 @@ function ImportWizard() {
   const [text, setText] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [subtitleFile, setSubtitleFile] = useState<File | null>(null);
+  /* 译文开关与翻译档案临时选择（三页签共用，默认开——与页头文案、管线
+     「缺省=开」同一口径；null=跟随默认档案，提交后即弃） */
+  const [translateOn, setTranslateOn] = useState(true);
+  const [translateProfileId, setTranslateProfileId] = useState<number | null>(null);
   const [result, setResult] = useState<{ materialId: number; jobId: string } | null>(null);
 
   /* 工作流程指引弹窗：首次进页自动展示（localStorage 记忆已读），页头帮助键可重看 */
@@ -151,6 +160,17 @@ function ImportWizard() {
     queryKey: ['collections'],
     queryFn: () => api<{ collections: Collection[] }>('/api/collections'),
   });
+
+  /* 翻译档案列表（译文区下拉单源；与设置页共用 ['providers'] 缓存键） */
+  const providers = useQuery({
+    queryKey: ['providers'],
+    queryFn: () => api<{ providers: ProviderDTO[] }>('/api/providers'),
+  });
+  /* translate 能力档案（引擎翻译仅收云端 OpenAI 兼容档案；模型粒度=档案粒度） */
+  const translateProfiles = useMemo(
+    () => (providers.data?.providers ?? []).filter((p) => p.capability === 'translate'),
+    [providers.data]
+  );
 
   /* 任务进度（提交后轮询；完成跳转播放页） */
   const job = useQuery({
@@ -185,6 +205,9 @@ function ImportWizard() {
       fd.set('file', file!);
       if (subtitleFile) fd.set('subtitle', subtitleFile);
       fd.set('collectionId', String(collectionId));
+      // 译文开关（'0'=关闭；档案 id 仅在选中具体档案时携带，缺省跟随默认）
+      fd.set('translateEnabled', translateOn ? '1' : '0');
+      if (translateProfileId !== null) fd.set('translateProfileId', String(translateProfileId));
       return fetch('/api/import/upload', { method: 'POST', body: fd }).then(async (r) => {
         const data = await r.json();
         if (!r.ok) throw new Error(data.error ?? '上传失败');
@@ -197,7 +220,13 @@ function ImportWizard() {
     mutationFn: () =>
       api<{ materialId: number; jobId: string }>('/api/import/link', {
         method: 'POST',
-        body: JSON.stringify({ url: linkUrl, collectionId, wantVideo }),
+        body: JSON.stringify({
+          url: linkUrl,
+          collectionId,
+          wantVideo,
+          translateEnabled: translateOn,
+          translateProfileId: translateProfileId ?? undefined,
+        }),
       }),
     onSuccess: onSubmitSuccess,
   });
@@ -205,7 +234,12 @@ function ImportWizard() {
     mutationFn: () =>
       api<{ materialId: number; jobId: string }>('/api/import/text', {
         method: 'POST',
-        body: JSON.stringify({ text, collectionId }),
+        body: JSON.stringify({
+          text,
+          collectionId,
+          translateEnabled: translateOn,
+          translateProfileId: translateProfileId ?? undefined,
+        }),
       }),
     onSuccess: onSubmitSuccess,
   });
@@ -231,196 +265,252 @@ function ImportWizard() {
     !pending &&
     (kind === 'file' ? !!file : kind === 'link' ? /^https?:\/\//.test(linkUrl) : text.trim().length > 10);
 
+  /* 任务进度百分比（展示派生：0~1 → 0~100 整数，供进度条 tone 与宽度共用） */
+  const jobPct = Math.round((job.data?.job.progress ?? 0) * 100);
+
   return (
-    /* 向导容器 */
-    <div className="mx-auto w-full max-w-2xl px-5 py-6 md:py-10">
-      {/* 页头：标题 + 工作流程指引重看入口 */}
-      <header className="mb-6 flex items-start justify-between gap-3">
-        <div>
-          <h2 className="font-serif text-2xl">纳新入卷</h2>
-          <p className="mt-1 text-sm text-ochre">导入后自动生成字幕与译文，即可开始精读</p>
-        </div>
-        {/* 帮助键：随时重看工作流程指引 */}
-        <button
-          onClick={() => setGuideOpen(true)}
-          aria-label="工作流程指引"
-          className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground transition-colors hover:bg-accent hover:text-primary"
-        >
-          <span className="material-symbols-outlined">help</span>
-        </button>
-      </header>
-
-      {/* 路径 tab（页签元数据 TAB_META 单源，与指引弹窗场景卡共用；顺序按 TAB_ORDER） */}
-      <nav className="deckle mb-5 flex rounded-md border bg-card p-1">
-        {TAB_ORDER.map((key) => (
+    /* 页面容器：与首页/藏经阁同款 bg-surface 冷灰页底；移动 px-5，桌面 px-10 */
+    <div className="w-full bg-surface px-5 py-6 md:px-10 md:py-10 md:pb-16">
+      {/* 向导窄列：max-w-2xl 居中（指引弹窗 fixed 定位不受嵌套影响） */}
+      <div className="mx-auto w-full max-w-2xl">
+        {/* 页头：小签 + 衬线大标（藏经阁页面级抬头形态）+ 工作流程指引重看入口 */}
+        <header className="mb-6 flex items-start justify-between gap-3">
+          <div className="flex flex-col gap-1">
+            {/* 卷首小签：分类语「导入 · 三路入卷」 */}
+            <span className="self-start rounded-xl bg-surface-container-high px-2 py-0.5 text-label-sm uppercase tracking-widest text-on-surface-variant">
+              导入 · 三路入卷
+            </span>
+            {/* 衬线大标：移动 28px / 桌面 36px（max-w-2xl 窄列内不用 48px 门面档） */}
+            <h2 className="font-serif text-headline-md font-normal tracking-tight text-on-surface md:text-headline-lg">
+              纳新入卷
+            </h2>
+            <p className="text-body-sm text-on-surface-variant">导入后自动生成字幕与译文，即可开始精读</p>
+          </div>
+          {/* 帮助键：随时重看工作流程指引（次按钮词汇的方形图标钮） */}
           <button
-            key={key}
-            onClick={() => setKind(key)}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded px-2 py-2 text-sm transition-colors ${
-              kind === key ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent'
-            }`}
+            onClick={() => setGuideOpen(true)}
+            aria-label="工作流程指引"
+            className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-surface-container text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
           >
-            <span className="material-symbols-outlined text-lg">{TAB_META[key].icon}</span>
-            {TAB_META[key].label}
+            <span className="material-symbols-outlined text-[18px]">help</span>
           </button>
-        ))}
-      </nav>
+        </header>
 
-      {/* 目标材料集选择（三路共用） */}
-      <section className="deckle mb-5 rounded-md border bg-card p-4">
-        <label className="mb-2 block text-sm font-medium">归属材料集</label>
-        <div className="flex gap-2">
-          <select
-            value={collectionId || ''}
-            onChange={(e) => setCollectionId(Number(e.target.value))}
-            className="flex-1 rounded border border-input bg-background px-3 py-2 text-sm"
-          >
-            <option value="">选择材料集…</option>
-            {(collections.data?.collections ?? []).map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        {/* 快速建卷 */}
-        <div className="mt-2 flex gap-2">
-          <input
-            value={newCollection}
-            onChange={(e) => setNewCollection(e.target.value)}
-            placeholder="或输入新卷名快速立卷"
-            className="flex-1 rounded border border-input bg-background px-3 py-1.5 text-xs"
-          />
-          <button
-            onClick={() => newCollection.trim() && createCollection.mutate()}
-            disabled={!newCollection.trim() || createCollection.isPending}
-            className="rounded border border-secondary px-3 py-1.5 text-xs text-secondary disabled:opacity-40"
-          >
-            立卷
-          </button>
-        </div>
-      </section>
+        {/* 路径 tab（页签元数据 TAB_META 单源，与指引弹窗场景卡共用；顺序按 TAB_ORDER；
+            形态同首页筛选药丸：压印槽 + 活动态白底染深朱） */}
+        <nav className="mb-5 flex rounded-[8px] bg-surface-container-low p-1 text-label-md text-on-surface-variant">
+          {TAB_ORDER.map((key) => (
+            <button
+              key={key}
+              onClick={() => setKind(key)}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-sm px-2 py-2 transition-colors ${
+                kind === key
+                  ? 'bg-surface-container-lowest font-semibold text-shell-seal shadow-sm'
+                  : 'hover:text-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]">{TAB_META[key].icon}</span>
+              {TAB_META[key].label}
+            </button>
+          ))}
+        </nav>
 
-      {/* 各路径输入区 */}
-      {kind === 'file' && (
-        <section className="deckle mb-5 rounded-md border bg-card p-4">
-          <label className="mb-2 block text-sm font-medium">音视频文件</label>
+        {/* 目标材料集选择（三路共用） */}
+        <section className="mb-5 rounded-[8px] bg-surface-container-lowest p-4 shadow-sm md:p-5">
+          <label className="mb-2 block text-title-sm text-on-surface">归属材料集</label>
+          <div className="flex gap-2">
+            <select
+              value={collectionId || ''}
+              onChange={(e) => setCollectionId(Number(e.target.value))}
+              className={`flex-1 cursor-pointer px-3 py-2.5 text-body-sm ${INPUT_CLS}`}
+            >
+              <option value="">选择材料集…</option>
+              {(collections.data?.collections ?? []).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          {/* 快速建卷 */}
+          <div className="mt-2 flex gap-2">
+            <input
+              value={newCollection}
+              onChange={(e) => setNewCollection(e.target.value)}
+              placeholder="或输入新卷名快速立卷"
+              className={`flex-1 px-3 py-2 text-body-sm ${INPUT_CLS}`}
+            />
+            <button
+              onClick={() => newCollection.trim() && createCollection.mutate()}
+              disabled={!newCollection.trim() || createCollection.isPending}
+              className="shrink-0 rounded-sm bg-surface-container px-3 py-2 text-label-md text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40"
+            >
+              立卷
+            </button>
+          </div>
+        </section>
+
+        {/* 译文开关（三页签共用）：导入时自动生成中文译文，可临时改选翻译档案 */}
+        <section className="mb-5 rounded-[8px] bg-surface-container-lowest p-4 shadow-sm md:p-5">
+          <label className="mb-2 block text-title-sm text-on-surface">译文</label>
+          {/* 开关行：勾选=导入时自动翻译（缺省行为）；关闭后可随时在工坊补译 */}
+          <label className="flex items-center gap-2 text-body-sm text-on-surface">
+            <input
+              type="checkbox"
+              checked={translateOn}
+              onChange={(e) => setTranslateOn(e.target.checked)}
+              className="size-4 accent-shell-seal"
+            />
+            导入时自动生成中文译文（关闭后可随时在工坊补译）
+          </label>
+          {/* 翻译档案下拉：仅开关开启时展示；已配置走选择，未配置给提示（导入不报错，管线按未配置档案跳过） */}
+          {translateOn && (
+            <div className="mt-2">
+              {translateProfiles.length > 0 ? (
+                <select
+                  value={translateProfileId ?? ''}
+                  onChange={(e) => setTranslateProfileId(e.target.value ? Number(e.target.value) : null)}
+                  aria-label="翻译档案"
+                  className={`w-full cursor-pointer px-3 py-2.5 text-body-sm ${INPUT_CLS}`}
+                >
+                  {/* 首项「跟随默认」：不传档案 id，服务端按 isDefault → 第一个档案解析 */}
+                  <option value="">跟随默认档案</option>
+                  {translateProfiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                      {p.model ? `（${p.model}）` : ''}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <p className="text-body-sm text-on-surface-variant">
+                  未配置翻译档案（设置页可添加云端翻译端点）
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* 各路径输入区：三区常驻 DOM 仅显隐切换（hidden）——条件卸载会把原生
+            file input 的已选显示清空，切页签回来像被重置（受控输入无此问题） */}
+        <section className={`${kind === 'file' ? '' : 'hidden'} mb-5 rounded-[8px] bg-surface-container-lowest p-4 shadow-sm md:p-5`}>
+          <label className="mb-2 block text-title-sm text-on-surface">音视频文件</label>
+          {/* 原生 file input：虚线框标记投放区，file: 伪元素按钮做成压印胶囊 */}
           <input
             type="file"
             accept="audio/*,video/*"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            className="w-full rounded border border-input bg-background px-3 py-2 text-sm"
+            className="w-full cursor-pointer rounded-sm border border-dashed border-outline-variant/60 bg-surface-container-low px-3 py-2 text-body-sm text-on-surface outline-none focus:ring-1 focus:ring-shell-seal file:mr-3 file:cursor-pointer file:rounded-sm file:border-0 file:bg-surface-container-highest file:px-2.5 file:py-1 file:text-label-md file:text-on-surface"
           />
           {file && (
-            <p className="mt-2 text-xs text-muted-foreground">
+            <p className="mt-2 text-body-sm text-on-surface-variant">
               {file.name} · {(file.size / 1024 / 1024).toFixed(1)} MB
             </p>
           )}
-          <label className="mb-2 mt-4 block text-sm font-medium">
-            字幕文件（可选，有英文字幕则跳过 STT）
+          <label className="mb-2 mt-4 block text-title-sm text-on-surface">
+            字幕文件（可选）
           </label>
           <input
             type="file"
             accept=".srt,.vtt"
             onChange={(e) => setSubtitleFile(e.target.files?.[0] ?? null)}
-            className="w-full rounded border border-input bg-background px-3 py-2 text-sm"
+            className="w-full cursor-pointer rounded-sm border border-dashed border-outline-variant/60 bg-surface-container-low px-3 py-2 text-body-sm text-on-surface outline-none focus:ring-1 focus:ring-shell-seal file:mr-3 file:cursor-pointer file:rounded-sm file:border-0 file:bg-surface-container-highest file:px-2.5 file:py-1 file:text-label-md file:text-on-surface"
           />
         </section>
-      )}
 
-      {kind === 'link' && (
-        <section className="deckle mb-5 rounded-md border bg-card p-4">
-          <label className="mb-2 block text-sm font-medium">链接（YouTube / Bilibili / TED / RSS）</label>
+        <section className={`${kind === 'link' ? '' : 'hidden'} mb-5 rounded-[8px] bg-surface-container-lowest p-4 shadow-sm md:p-5`}>
+          <label className="mb-2 block text-title-sm text-on-surface">链接（YouTube / Bilibili / TED / RSS）</label>
           <input
             value={linkUrl}
             onChange={(e) => setLinkUrl(e.target.value)}
             placeholder="https://…"
-            className="w-full rounded border border-input bg-background px-3 py-2 text-sm"
+            className={`w-full px-3 py-2 text-body-sm ${INPUT_CLS}`}
           />
-          <label className="mt-3 flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={wantVideo} onChange={(e) => setWantVideo(e.target.checked)} className="size-4 accent-primary" />
+          <label className="mt-3 flex items-center gap-2 text-body-sm text-on-surface">
+            <input type="checkbox" checked={wantVideo} onChange={(e) => setWantVideo(e.target.checked)} className="size-4 accent-shell-seal" />
             下载视频（取消则仅下载音频，更快）
           </label>
-          <p className="mt-2 text-xs text-muted-foreground">
+          <p className="mt-2 text-body-sm text-on-surface-variant">
             若站点提供英文字幕将直接采用（免转写）；否则本地 whisper 转写。
           </p>
         </section>
-      )}
 
-      {kind === 'text' && (
-        <section className="deckle mb-5 rounded-md border bg-card p-4">
-          <label className="mb-2 block text-sm font-medium">英文文本（自动分句并合成英音音频）</label>
+        <section className={`${kind === 'text' ? '' : 'hidden'} mb-5 rounded-[8px] bg-surface-container-lowest p-4 shadow-sm md:p-5`}>
+          <label className="mb-2 block text-title-sm text-on-surface">英文文本（自动分句并合成英音音频）</label>
+          {/* 衬线体：粘贴内容即文学文本 */}
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="粘贴文章、演讲稿或任何英文文本…"
-            className="min-h-40 w-full rounded border border-input bg-background p-3 font-serif text-sm"
+            className={`min-h-40 w-full p-3 font-serif leading-relaxed text-base ${INPUT_CLS}`}
           />
-          <p className="mt-1 text-right text-xs text-muted-foreground">{text.trim().length} 字符</p>
+          <p className="mt-1 text-right text-label-sm text-outline">{text.trim().length} 字符</p>
         </section>
-      )}
 
-      {/* 错误提示 */}
-      {errMsg && <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{errMsg}</p>}
+        {/* 错误提示 */}
+        {errMsg && <p className="mb-4 rounded-sm border border-destructive/40 bg-destructive/5 p-3 text-body-sm text-destructive">{errMsg}</p>}
 
-      {/* 提交按钮 / 进度面板 */}
-      {!result ? (
-        <button
-          onClick={() => (kind === 'file' ? upload.mutate() : kind === 'link' ? link.mutate() : textImport.mutate())}
-          disabled={!canSubmit}
-          className="w-full rounded-md bg-primary py-3 text-sm text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-40"
-        >
-          {pending ? '提交中…' : '开始导入'}
-        </button>
-      ) : (
-        /* 提交后：任务进度（页面停留提示 + 完成自动跳转） */
-        <div className="deckle rounded-md border bg-card p-5">
-          <p className="text-sm">
-            {job.data?.job.status === 'failed'
-              ? '导入失败'
-              : job.data?.job.status === 'succeeded'
-                ? '完成，正在进入精读页…'
-                : (job.data?.job.message ?? '任务排队中…')}
-          </p>
-          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-border">
-            <div
-              className="h-full bg-primary transition-all duration-500"
-              style={{ width: `${Math.max(3, (job.data?.job.progress ?? 0) * 100)}%` }}
-            />
+        {/* 提交按钮 / 进度面板 */}
+        {!result ? (
+          <button
+            onClick={() => (kind === 'file' ? upload.mutate() : kind === 'link' ? link.mutate() : textImport.mutate())}
+            disabled={!canSubmit}
+            className="w-full rounded-sm bg-shell-seal py-3 text-title-sm text-on-shell-seal shadow-sm transition-colors hover:bg-primary disabled:opacity-40"
+          >
+            {pending ? '提交中…' : '开始导入'}
+          </button>
+        ) : (
+          /* 提交后：任务进度（页面停留提示 + 完成自动跳转） */
+          <div className="rounded-[8px] bg-surface-container-lowest p-5 shadow-sm">
+            <p className="text-body-sm text-on-surface">
+              {job.data?.job.status === 'failed'
+                ? '导入失败'
+                : job.data?.job.status === 'succeeded'
+                  ? '完成，正在进入精读页…'
+                  : (job.data?.job.message ?? '任务排队中…')}
+            </p>
+            {/* 进度条：container-highest 槽 + 按百分比换 tone（低段竹青 / 高段深朱） */}
+            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-container-highest">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${jobPct > 0 ? progressTone(jobPct) : ''}`}
+                style={{ width: `${Math.max(3, jobPct)}%` }}
+              />
+            </div>
+            {job.data?.job.status === 'failed' && (
+              <>
+                <p className="mt-2 break-all text-body-sm text-destructive">{job.data?.job.error}</p>
+                <button
+                  onClick={() => {
+                    setResult(null);
+                    void qc.invalidateQueries({ queryKey: ['collections'] });
+                  }}
+                  className="mt-3 rounded-sm bg-surface-container px-4 py-2 text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
+                >
+                  返回修改重试
+                </button>
+              </>
+            )}
           </div>
-          {job.data?.job.status === 'failed' && (
-            <>
-              <p className="mt-2 break-all text-xs text-destructive">{job.data?.job.error}</p>
-              <button
-                onClick={() => {
-                  setResult(null);
-                  void qc.invalidateQueries({ queryKey: ['collections'] });
-                }}
-                className="mt-3 rounded-md border border-border px-4 py-2 text-xs"
-              >
-                返回修改重试
-              </button>
-            </>
-          )}
-        </div>
-      )}
+        )}
 
-      {/* 工作流程指引弹窗（首次进页自动展示；Esc / 点遮罩 / 关闭键均等效关闭） */}
-      {guideOpen && <FlowGuide onClose={closeGuide} onGo={goGuide} />}
+        {/* 工作流程指引弹窗（首次进页自动展示；Esc / 点遮罩 / 关闭键均等效关闭） */}
+        {guideOpen && <FlowGuide onClose={closeGuide} onGo={goGuide} />}
+      </div>
     </div>
   );
 }
 
 /**
- * 步骤节点着色：首节点（手头素材）赭褐虚线框 / 中间节点（动作步骤）压印底 /
- * 末节点（导入结果）朱砂实底（拍平为早返回分支，不用嵌套三元）
+ * 步骤节点着色：首节点（手头素材）弱朱虚线框（outline-variant）/
+ * 中间节点（动作步骤）压印灰底（container-highest）/
+ * 末节点（导入结果）深朱印泥实底（shell-seal）（拍平为早返回分支，不用嵌套三元）
  * @param i    节点下标
  * @param last 末节点下标（steps.length - 1）
  */
 function stepNodeClass(i: number, last: number): string {
-  if (i === 0) return 'border border-dashed border-ochre text-ochre';
-  if (i === last) return 'bg-primary text-primary-foreground';
-  return 'bg-muted text-foreground';
+  if (i === 0) return 'border border-dashed border-outline-variant text-on-surface-variant';
+  if (i === last) return 'bg-shell-seal text-on-shell-seal';
+  return 'bg-surface-container-highest text-on-surface';
 }
 
 /**
@@ -435,10 +525,10 @@ function FlowChain({ steps }: { steps: string[] }) {
         /* 单步骤节点与其后箭头打包（末节点不带箭头） */
         <span key={step} className="flex items-center gap-1">
           {/* 步骤节点：按首（素材）/ 中（动作）/ 末（结果）三段着色 */}
-          <span className={`rounded px-2 py-1 text-xs ${stepNodeClass(i, steps.length - 1)}`}>{step}</span>
+          <span className={`rounded-sm px-2 py-1 text-label-md ${stepNodeClass(i, steps.length - 1)}`}>{step}</span>
           {/* 衔接箭头（末节点后不渲染） */}
           {i < steps.length - 1 && (
-            <span className="material-symbols-outlined text-sm text-ochre" aria-hidden="true">
+            <span className="material-symbols-outlined text-[14px] text-outline" aria-hidden="true">
               arrow_forward
             </span>
           )}
@@ -467,18 +557,18 @@ function SiteLinkList({
     /* 组容器：组名 + 胶囊换行排布 */
     <div className={`flex flex-wrap items-center gap-2 ${className}`}>
       {/* 组名 */}
-      <span className="text-xs text-muted-foreground">{label}</span>
-      {/* 站点链接胶囊（新窗口打开，带外链图标） */}
+      <span className="text-label-sm text-on-surface-variant">{label}</span>
+      {/* 站点链接胶囊（新窗口打开，带外链图标；首页徽记 chip 同款词汇） */}
       {sites.map(([name, url]) => (
         <a
           key={url}
           href={url}
           target="_blank"
           rel="noreferrer"
-          className="flex items-center gap-1 rounded border border-input bg-background px-2.5 py-1 text-xs transition-colors hover:bg-accent hover:text-primary"
+          className="flex items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
         >
           {name}
-          <span className="material-symbols-outlined text-xs text-ochre" aria-hidden="true">
+          <span className="material-symbols-outlined text-[14px] text-outline" aria-hidden="true">
             open_in_new
           </span>
         </a>
@@ -558,22 +648,22 @@ function FlowGuide({ onClose, onGo }: { onClose: () => void; onGo: (kind: Import
   return (
     /* 遮罩层：浓墨半透（scrim token），点空白处关闭 */
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4" onClick={onClose}>
-      {/* 弹窗卡片：纸卡底 + 书边线；内容超屏时卡片内滚动（移动端友好）；
-          tabIndex=-1 使卡片可编程聚焦（焦点圈定的落点） */}
+      {/* 弹窗卡片：白纸卡（container-lowest + shadow-lg，ConfirmDialog 同款）；内容超屏时
+          卡片内滚动（移动端友好）；tabIndex=-1 使卡片可编程聚焦（焦点圈定的落点） */}
       <div
         ref={cardRef}
         role="dialog"
         aria-modal="true"
         aria-label="导入工作流程指引"
         tabIndex={-1}
-        className="deckle max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-md border bg-card p-5 outline-none"
+        className="max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-[8px] bg-surface-container-lowest p-5 shadow-lg outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 弹窗头：标题 + 一句话导语 + 关闭键 */}
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h3 className="font-serif text-xl">导入工作流程</h3>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            <h3 className="font-serif text-headline-sm text-on-surface">导入工作流程</h3>
+            <p className="mt-1 text-body-sm leading-relaxed text-on-surface-variant">
               精听材料的完整形态是「音/视频 + 带时间戳的字幕」。按手头素材对号入座：
             </p>
           </div>
@@ -581,20 +671,20 @@ function FlowGuide({ onClose, onGo }: { onClose: () => void; onGo: (kind: Import
           <button
             onClick={onClose}
             aria-label="关闭指引"
-            className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="flex size-8 shrink-0 items-center justify-center rounded-sm text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
           >
-            <span className="material-symbols-outlined text-lg">close</span>
+            <span className="material-symbols-outlined text-[18px]">close</span>
           </button>
         </div>
 
         {/* 三场景卡：流程链 + 提示 + 页签跳转 */}
         <div className="mt-4 flex flex-col gap-3">
           {GUIDE_SCENARIOS.map((s) => (
-            <section key={s.title} className="rounded-md border border-border bg-background p-3">
+            <section key={s.title} className="rounded-[8px] bg-surface-container-low p-3">
               {/* 场景标题行：图标 + 序号 + 名称（序号随场景数据走） */}
               <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-lg text-primary">{s.icon}</span>
-                <h4 className="text-sm font-medium">
+                <span className="material-symbols-outlined text-[18px] text-shell-seal">{s.icon}</span>
+                <h4 className="text-title-sm text-on-surface">
                   场景{s.num} · {s.title}
                 </h4>
               </div>
@@ -604,10 +694,10 @@ function FlowGuide({ onClose, onGo }: { onClose: () => void; onGo: (kind: Import
               </div>
               {/* 做法提示 + 对应页签一键跳转（页签名从 TAB_META 单源取） */}
               <div className="mt-2 flex items-end justify-between gap-2">
-                <p className="text-xs leading-relaxed text-muted-foreground">{s.hint}</p>
+                <p className="text-body-sm leading-relaxed text-on-surface-variant">{s.hint}</p>
                 <button
                   onClick={() => onGo(s.tab)}
-                  className="shrink-0 rounded border border-primary/40 px-2 py-1 text-xs text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+                  className="shrink-0 rounded-sm border border-shell-seal/40 px-2.5 py-1 text-label-md text-shell-seal transition-colors hover:bg-shell-seal hover:text-on-shell-seal"
                 >
                   去「{TAB_META[s.tab].label}」
                 </button>
@@ -617,10 +707,10 @@ function FlowGuide({ onClose, onGo }: { onClose: () => void; onGo: (kind: Import
         </div>
 
         {/* 在线服务推荐小节（两组站点行共用 SiteLinkList） */}
-        <div className="mt-4 border-t border-border pt-3">
+        <div className="mt-4 border-t border-surface-container-high pt-3">
           {/* 小节标题 */}
-          <h4 className="flex items-center gap-1.5 text-sm font-medium">
-            <span className="material-symbols-outlined text-lg text-ochre">public</span>
+          <h4 className="flex items-center gap-1.5 text-title-sm text-on-surface">
+            <span className="material-symbols-outlined text-[18px] text-outline">public</span>
             在线服务推荐
           </h4>
           {/* 语音生成（TTS）组（首组离小节标题稍远） */}
@@ -628,15 +718,15 @@ function FlowGuide({ onClose, onGo }: { onClose: () => void; onGo: (kind: Import
           {/* 语音转写（STT）组 */}
           <SiteLinkList label="语音转写" sites={STT_SITES} className="mt-1.5" />
           {/* 兼容格式与站内能力提示 */}
-          <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+          <p className="mt-2 text-body-sm leading-relaxed text-on-surface-variant">
             转写请导出 SRT / VTT 字幕，与本站导入直接兼容；本站亦内置本地合成与转写，设置页可配云端档案。
           </p>
         </div>
 
-        {/* 底部确认按钮 */}
+        {/* 底部确认按钮（与主向导提交按钮同词汇） */}
         <button
           onClick={onClose}
-          className="mt-4 w-full rounded-md bg-primary py-2.5 text-sm text-primary-foreground transition-colors hover:bg-primary-hover"
+          className="mt-4 w-full rounded-sm bg-shell-seal py-2.5 text-title-sm text-on-shell-seal shadow-sm transition-colors hover:bg-primary"
         >
           知道了，开始导入
         </button>

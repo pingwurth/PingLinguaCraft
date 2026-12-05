@@ -66,9 +66,10 @@
   --radius: 0.25rem;
 
   /* ---------------------------------------------------------------------------
-   * 案头壳稿色板（docs/ui/stitch_.../linguacraft_16）——桌面侧栏/顶栏专用
+   * 案头壳稿色板（docs/ui/stitch_.../linguacraft_16）——壳层与冷灰页面共用
    * Material 3 surface 容器族（冷调灰阶）+ 深朱印泥 + 竹青。与上方暖纸 token 并存：
-   * 仅壳层组件（AppShell 侧栏 / TopBar 顶栏）消费本组 token，页面主体仍走暖纸 token。
+   * 壳层组件（AppShell 侧栏 / TopBar 顶栏）与冷灰风格页面（首页/藏经阁/导入向导/精读页）
+   * 消费本组 token，其余页面主体仍走暖纸 token。
    * ------------------------------------------------------------------------ */
   /* 案头桌面底（顶栏毛玻璃基色） */
   --surface: #f9f9fc;
@@ -128,7 +129,7 @@
   --color-ochre: var(--ochre);
   --color-scrim: var(--scrim);
 
-  /* 案头壳稿色板（仅壳层组件消费，见 ：root 内注释） */
+  /* 案头壳稿色板（壳层与冷灰页面共用，见 :root 内注释） */
   --color-surface: var(--surface);
   --color-surface-container-lowest: var(--surface-container-lowest);
   --color-surface-container-low: var(--surface-container-low);
@@ -168,7 +169,7 @@
 }
 
 /* ---------------------------------------------------------------------------
- * 案头壳稿字阶（linguacraft_16 type roles，壳层组件专用）
+ * 案头壳稿字阶（linguacraft_16 type roles，壳层与冷灰页面共用）
  * 与设计稿 Tailwind 配置逐项对齐（字号/行高/字距/字重捆绑为角色类）：
  * - headline-sm：品牌主标（衬线 Newsreader 由 font-serif 显式指定）
  * - label-sm / label-md：小号标签（Inter，字距加宽）

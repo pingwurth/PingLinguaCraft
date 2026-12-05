@@ -5,8 +5,10 @@
  *
  * - 单 <video> 元素承载音频/视频（视频区覆盖 HTML 字幕层，不用 <track>——需要交互）
  * - 控制条：桌面 mouseEnter 显示、mouseLeave 1s 后渐隐；移动点按切换、播放中 3s 自动隐藏
- * - 播放控制：播放/暂停、±5s、上下句、进度条（拖拽/A-B 高亮/缓冲区）、倍速、音量、
- *   单句循环、A-B 打点、整集循环、字幕模式切换
+ * - 播放控制（桌面单行全量）：播放/暂停、±5s、上下句、进度条（拖拽/A-B 高亮/缓冲区）、
+ *   倍速、音量（滑杆）、单句循环、A-B 打点、整集循环、字幕模式切换
+ * - 移动端控制条两行制：核心排（播放/上下句/时间/音量/更多）常显；次级排
+ *   （循环/A-B/字幕/倍速）点「更多 ⋯」展开；音量点喇叭弹竖向滑条调整
  * - 键盘（桌面）：空格播放/暂停、←/→ ±5s、Shift+←/→ 上下句、↑/↓ 音量、
  *   L 单句循环、A 打点
  * - 点词朗读：pendingSpeak 消费（新 Audio 播 /api/media/tts）
@@ -45,6 +47,10 @@ export function Player({
   const scrubRef = useRef<HTMLDivElement>(null);
   const [rateMenu, setRateMenu] = useState(false);
   const [scrubbing, setScrubbing] = useState<number | null>(null);
+  /** 次级控件排展开（移动端；桌面恒展开不依赖此值） */
+  const [moreOpen, setMoreOpen] = useState(false);
+  /** 音量弹层开启（点喇叭出现竖向滑条；仅移动端消费，桌面保持静音切换） */
+  const [volOpen, setVolOpen] = useState(false);
 
   useMediaClock(mediaRef);
 
@@ -181,6 +187,19 @@ export function Player({
     else showControls();
   }, [isPlaying, armHide, showControls]);
 
+  /** 触摸按住控制条期间常显、松手后重起 3s 隐藏计时。鼠标不参与：桌面走
+   *  mouseEnter/mouseLeave，否则悬停中点一下控制条，3s 后它会在鼠标底下自己藏起来 */
+  const holdControls = (hold: boolean) => (e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse') return;
+    if (hold) showControls();
+    else if (usePlayer.getState().isPlaying) armHide(3000);
+  };
+
+  // 控制条淡出时顺带收起音量弹层：弹层随条隐去后状态若残留，下次控制条显形时会凭空开着
+  useEffect(() => {
+    if (!controlsVisible) setVolOpen(false);
+  }, [controlsVisible]);
+
   /** 媒体区点击/点按：移动端切换控制条；桌面单击切换播放（双击全屏留给后续） */
   const onSurfaceClick = () => {
     const s = usePlayer.getState();
@@ -217,14 +236,19 @@ export function Player({
       usePlayer.getState().setPlayRange(null);
       m.pause();
     };
-    /** 单句播放事件（听写/跟读「听原文」）：detail = {startMs, endMs}
+    /** 单句播放事件（听写/跟读「听原文」）：detail = {startMs, endMs, restore?}
+     *  restore 时记下点击前位置，播完回位再暂停（工坊「试听」）。
      *  进入单句播放必须退出循环模式：循环回跳先于区间终点触发，
      *  「听一次」会被循环回跳劫持成无限循环 */
     const onPlayRange = (e: Event) => {
-      const range = (e as CustomEvent<{ startMs: number; endMs: number }>).detail;
+      const range = (e as CustomEvent<{ startMs: number; endMs: number; restore?: boolean }>).detail;
       const s = usePlayer.getState();
       s.setLoopMode('none');
-      s.setPlayRange(range);
+      s.setPlayRange({
+        startMs: range.startMs,
+        endMs: range.endMs,
+        ...(range.restore ? { restoreMs: m.currentTime * 1000 } : {}),
+      });
       m.currentTime = range.startMs / 1000 + 0.01;
       void m.play().catch(() => undefined);
     };
@@ -340,6 +364,36 @@ export function Player({
     return Math.min(1, Math.max(0, (scrubbing - rect.left) / rect.width));
   }, [scrubbing]);
 
+  /* ---------- 音量弹层竖向滑条（移动端）：点按/拖动轨道 = 调音量，上大下小 ---------- */
+  /** 按指针在轨道上的纵位换算音量（0.05 步进与桌面滑杆一致）；落到 0 同时静音 */
+  const applyVolumeAt = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const v = Math.round(Math.min(1, Math.max(0, 1 - (e.clientY - rect.top) / rect.height)) * 20) / 20;
+    usePlayer.setState({ volume: v, muted: v === 0 });
+  };
+  /** 轨道按下：即跳值（点轨道 = 直接落到该音量）并捕获指针，滑动持续跟踪 */
+  const onVolumeTrackDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    applyVolumeAt(e);
+  };
+  /** 轨道滑动：仅捕获态跟算（未按下的悬停不响应） */
+  const onVolumeTrackMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) applyVolumeAt(e);
+  };
+  /** 喇叭点按：移动端开合音量弹层；桌面（≥md）保持静音切换——音频卡高度容不下
+   *  弹层，桌面另有横向滑杆与 ↑/↓ 快捷键 */
+  const onVolumeClick = () => {
+    if (window.matchMedia('(min-width: 768px)').matches) {
+      const s = usePlayer.getState();
+      if (!s.muted && s.volume > 0) s.toggleMute();
+      else usePlayer.setState({ muted: false, volume: s.volume > 0 ? s.volume : 1 });
+      return;
+    }
+    setVolOpen((v) => !v);
+    setRateMenu(false);
+  };
+
   /** 秒 → mm:ss 显示 */
   const fmt = (ms: number) => {
     const s = Math.floor(ms / 1000);
@@ -349,10 +403,15 @@ export function Player({
   const progressRatio = scrubRatio ?? currentTimeMs / duration;
   const abLeft = abRange ? (abRange.a / duration) * 100 : 0;
   const abWidth = abRange?.b ? ((abRange.b - abRange.a) / duration) * 100 : 0;
+  /* 衬面高度三态早求值（顺序 if 拍平，替代嵌套三元） */
+  let faceHeightCls = 'h-28';
+  if (moreOpen) faceHeightCls = 'h-36';
+  if (volOpen) faceHeightCls = 'h-44';
 
   return (
-    /* 播放器区块：媒体面 + 控制条（sticky 移动端顶部） */
-    <div className="deckle relative overflow-hidden rounded-md border bg-card md:rounded-lg">
+    /* 播放器卡：媒体面 + 控制条（吸顶由页面层粘滞块承担，本组件不定位；
+       overflow-hidden 裁视频圆角，倍速档位条因此必须横排落在卡内，见下） */
+    <div className="relative overflow-hidden rounded-[8px] bg-surface-container-lowest shadow-md">
       {/* 媒体面：视频满宽；音频时衬纸面 + 波形占位 */}
       <div
         className="relative"
@@ -366,14 +425,18 @@ export function Player({
         <video
           ref={mediaRef}
           src={`/api/media/${material.id}`}
-          className={isVideo ? 'max-h-[56vh] w-full bg-black' : 'hidden'}
+          className={isVideo ? 'max-h-[40vh] w-full bg-black md:max-h-[56vh]' : 'hidden'}
           playsInline
           preload="metadata"
         />
-        {/* 音频材料的衬面：衬线大字标题 + 纸面 */}
+        {/* 音频材料的衬面：衬线大字标题 + 压印底 */}
         {!isVideo && (
-          <div className="flex h-28 items-center justify-center bg-muted/40 px-6 md:h-36">
-            <p className="font-serif text-lg text-muted-foreground">{material.title}</p>
+          /* 衬面高度三态拍平（禁嵌套三元）：常态 112px；控制条展开 144px /
+             音量弹层开启 176px 按需加高，防进度条/弹层被裁 */
+          <div
+            className={`flex ${faceHeightCls} items-center justify-center bg-surface-container-low px-6 md:h-36`}
+          >
+            <p className="font-serif text-lg text-on-surface-variant">{material.title}</p>
           </div>
         )}
 
@@ -397,6 +460,9 @@ export function Player({
             controlsVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
           }`}
           onClick={(e) => e.stopPropagation()}
+          onPointerDown={holdControls(true)}
+          onPointerUp={holdControls(false)}
+          onPointerCancel={holdControls(false)}
         >
           {/* 进度条：缓冲区 + A-B 高亮 + 播放头；句刻度 M2 */}
           <div
@@ -416,7 +482,7 @@ export function Player({
               {/* A-B 区间高亮（朱砂） */}
               {abWidth > 0 && (
                 <div
-                  className="absolute inset-y-0 rounded-full bg-[#b91c1c]"
+                  className="absolute inset-y-0 rounded-full bg-primary"
                   style={{ left: `${abLeft}%`, width: `${abWidth}%` }}
                 />
               )}
@@ -433,101 +499,67 @@ export function Player({
             />
           </div>
 
-          {/* 按钮排：移动 5 个核心 + 桌面全量 */}
-          <div className="flex items-center gap-1 text-white">
-            {/* 播放/暂停 */}
-            <button aria-label="播放/暂停" onClick={() => void togglePlay()} className="flex size-10 items-center justify-center">
-              <span className="material-symbols-outlined text-2xl">
-                {isPlaying ? 'pause' : 'play_arrow'}
-              </span>
-            </button>
-            {/* 上一句 / 下一句 */}
-            <button
-              aria-label="上一句"
-              onClick={() => seekSentence(-1)}
-              className="hidden size-10 items-center justify-center md:flex"
-            >
-              <span className="material-symbols-outlined text-xl">skip_previous</span>
-            </button>
-            <button
-              aria-label="下一句"
-              onClick={() => seekSentence(1)}
-              className="hidden size-10 items-center justify-center md:flex"
-            >
-              <span className="material-symbols-outlined text-xl">skip_next</span>
-            </button>
-            {/* 时间显示 */}
-            <span className="ml-1 text-xs tabular-nums text-white/90">
-              {fmt(scrubRatio !== null ? scrubRatio * duration : currentTimeMs)} / {fmt(durationMs)}
-            </span>
-            <div className="flex-1" />
-            {/* 单句循环（朱砂高亮） */}
-            <button
-              aria-label="单句循环"
-              onClick={() => usePlayer.getState().setLoopMode(loopMode === 'sentence' ? 'none' : 'sentence')}
-              className={`flex size-10 items-center justify-center ${loopMode === 'sentence' ? 'text-[#ff8f8f]' : ''}`}
-            >
-              <span className="material-symbols-outlined text-xl">repeat_one</span>
-            </button>
-            {/* A-B 打点/循环 */}
-            <button
-              aria-label="A-B 循环"
-              onClick={handleAB}
-              className={`flex size-10 items-center justify-center text-xs font-medium ${
-                loopMode === 'ab' ? 'text-[#ff8f8f]' : ''
-              }`}
-            >
-              {loopMode === 'ab' && !abRange?.b ? 'B?' : 'A·B'}
-            </button>
-            {/* 整集循环 */}
-            <button
-              aria-label="整集循环"
-              onClick={() => usePlayer.getState().setLoopMode(loopMode === 'episode' ? 'none' : 'episode')}
-              className={`flex size-10 items-center justify-center ${loopMode === 'episode' ? 'text-[#ff8f8f]' : ''}`}
-            >
-              <span className="material-symbols-outlined text-xl">repeat</span>
-            </button>
-            {/* 字幕模式切换 */}
-            <button
-              aria-label="字幕模式"
-              onClick={() => usePlayer.getState().cycleSubtitleMode()}
-              className="flex size-10 items-center justify-center text-[11px] font-semibold"
-            >
-              {subtitleMode === 'bilingual' ? '双语' : subtitleMode === 'en' ? 'EN' : subtitleMode === 'zh' ? '中' : '关'}
-            </button>
-            {/* 倍速（弹出档位） */}
-            <div className="relative">
-              <button
-                aria-label="倍速"
-                onClick={() => setRateMenu((v) => !v)}
-                className="flex h-10 min-w-12 items-center justify-center text-xs font-semibold"
-              >
-                {rate}x
-              </button>
-              {rateMenu && (
-                <div className="deckle absolute bottom-12 right-0 z-10 flex flex-col rounded-md border bg-background py-1 text-foreground shadow-lg">
-                  {PLAYER_RATES.map((r) => (
-                    <button
-                      key={r}
-                      onClick={() => {
-                        usePlayer.getState().setRate(r);
-                        setRateMenu(false);
-                      }}
-                      className={`px-4 py-1.5 text-left text-xs ${r === rate ? 'font-bold text-primary' : ''}`}
-                    >
-                      {r}x
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            {/* 音量（桌面） */}
-            <div className="hidden items-center md:flex">
-              <button aria-label="静音" onClick={() => usePlayer.getState().toggleMute()} className="flex size-10 items-center justify-center">
-                <span className="material-symbols-outlined text-xl">
-                  {muted || volume === 0 ? 'volume_off' : volume < 0.5 ? 'volume_down' : 'volume_up'}
+          {/* 按钮排：移动端上下两行（次级排展开在核心排上方）；桌面单行全量——
+              md:contents 溶解核心排包裹层，桌面项目与改前一致（滑杆因原包裹层
+              删除右移 4px），桌面顺序由 order 归位（占位 0 → 次级 5 → 音量 10 → 滑杆 11） */}
+          <div className="flex flex-col gap-1 text-white md:flex-row md:items-center">
+            {/* 核心排：移动端 nowrap——空间不够时按钮等比收窄，绝不换行不裁切 */}
+            <div className="flex items-center gap-1 md:contents">
+              {/* 播放/暂停 */}
+              <button aria-label="播放/暂停" onClick={() => void togglePlay()} className="flex size-10 items-center justify-center">
+                <span className="material-symbols-outlined text-2xl">
+                  {isPlaying ? 'pause' : 'play_arrow'}
                 </span>
               </button>
+              {/* 上一句 / 下一句 */}
+              <button aria-label="上一句" onClick={() => seekSentence(-1)} className="flex size-10 items-center justify-center">
+                <span className="material-symbols-outlined text-xl">skip_previous</span>
+              </button>
+              <button aria-label="下一句" onClick={() => seekSentence(1)} className="flex size-10 items-center justify-center">
+                <span className="material-symbols-outlined text-xl">skip_next</span>
+              </button>
+              {/* 时间显示 */}
+              <span className="ml-1 shrink-0 whitespace-nowrap text-xs tabular-nums text-white/90">
+                {fmt(scrubRatio !== null ? scrubRatio * duration : currentTimeMs)} / {fmt(durationMs)}
+              </span>
+              <div className="flex-1" />
+              {/* 音量：点喇叭弹竖向滑条（点/拖轨道调音量，拖到 0 静音；仅移动端，
+                  桌面保持静音切换另有横向滑杆） */}
+              <div className="relative md:order-10">
+                <button aria-label="音量" aria-expanded={volOpen} onClick={onVolumeClick} className="flex size-10 items-center justify-center">
+                  <span className="material-symbols-outlined text-xl">
+                    {muted || volume === 0 ? 'volume_off' : volume < 0.5 ? 'volume_down' : 'volume_up'}
+                  </span>
+                </button>
+                {/* 音量弹层：锚定喇叭上方居中，不随行宽 */}
+                {volOpen && (
+                  <div className="absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 rounded-sm bg-surface-container-lowest p-1.5 shadow-panel md:hidden">
+                    {/* 竖向轨道：上大下小；touch-none 防页面滚动 */}
+                    <div
+                      role="slider"
+                      aria-label="音量"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.round((muted ? 0 : volume) * 100)}
+                      onPointerDown={onVolumeTrackDown}
+                      onPointerMove={onVolumeTrackMove}
+                      className="relative h-24 w-7 touch-none select-none rounded-full bg-surface-container"
+                    >
+                      {/* 音量填充（自下而上的细条） */}
+                      <div
+                        className="absolute inset-x-2 bottom-0 rounded-full bg-shell-seal"
+                        style={{ height: `${(muted ? 0 : volume) * 100}%` }}
+                      />
+                      {/* 滑块（中心点对齐当前音量位） */}
+                      <div
+                        className="absolute left-1/2 size-3 -translate-x-1/2 translate-y-1/2 rounded-full bg-shell-seal"
+                        style={{ bottom: `${(muted ? 0 : volume) * 100}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+              {/* 音量滑杆（桌面）：原 hidden 包裹层删除，滑杆直接排入本行 */}
               <input
                 type="range"
                 min={0}
@@ -536,10 +568,100 @@ export function Player({
                 value={muted ? 0 : volume}
                 onChange={(e) => usePlayer.getState().setVolume(Number(e.target.value))}
                 aria-label="音量"
-                className="w-20 accent-[#b91c1c]"
+                className="hidden w-20 accent-shell-seal md:order-11 md:block"
               />
+              {/* 更多：展开/收起次级排（仅移动端） */}
+              <button
+                aria-label={moreOpen ? '收起其他播放控件' : '更多播放控件'}
+                aria-expanded={moreOpen}
+                onClick={() => {
+                  setMoreOpen((v) => !v);
+                  setRateMenu(false);
+                }}
+                className="flex size-10 items-center justify-center md:hidden"
+              >
+                <span className="material-symbols-outlined text-xl">{moreOpen ? 'close' : 'more_horiz'}</span>
+              </button>
+            </div>
+            {/* 次级控件组：移动端点「更多」展开、整行置于核心排上方；桌面排回弹性占位之后 */}
+            <div
+              className={`${moreOpen ? 'flex' : 'hidden'} order-first items-center justify-between gap-1 md:order-5 md:flex md:justify-start`}
+            >
+              {/* 单句循环（浅朱高亮） */}
+              <button
+                aria-label="单句循环"
+                onClick={() => usePlayer.getState().setLoopMode(loopMode === 'sentence' ? 'none' : 'sentence')}
+                className={`flex size-10 items-center justify-center ${loopMode === 'sentence' ? 'text-primary-fixed' : ''}`}
+              >
+                <span className="material-symbols-outlined text-xl">repeat_one</span>
+              </button>
+              {/* A-B 打点/循环 */}
+              <button
+                aria-label="A-B 循环"
+                onClick={handleAB}
+                className={`flex size-10 items-center justify-center text-xs font-medium ${
+                  loopMode === 'ab' ? 'text-primary-fixed' : ''
+                }`}
+              >
+                {loopMode === 'ab' && !abRange?.b ? 'B?' : 'A·B'}
+              </button>
+              {/* 整集循环 */}
+              <button
+                aria-label="整集循环"
+                onClick={() => usePlayer.getState().setLoopMode(loopMode === 'episode' ? 'none' : 'episode')}
+                className={`flex size-10 items-center justify-center ${loopMode === 'episode' ? 'text-primary-fixed' : ''}`}
+              >
+                <span className="material-symbols-outlined text-xl">repeat</span>
+              </button>
+              {/* 字幕模式切换 */}
+              <button
+                aria-label="字幕模式"
+                onClick={() => usePlayer.getState().cycleSubtitleMode()}
+                className="flex size-10 items-center justify-center text-[11px] font-semibold"
+              >
+                {subtitleMode === 'bilingual' ? '双语' : subtitleMode === 'en' ? 'EN' : subtitleMode === 'zh' ? '中' : '关'}
+              </button>
+              {/* 倍速（档位条开关；条本体在下方控制条层级——竖排弹出会被
+                  overflow-hidden 卡片裁掉低档，吸顶后还会钻进壳层顶栏之下） */}
+              <button
+                aria-label="倍速"
+                aria-expanded={rateMenu}
+                onClick={() => {
+                  setRateMenu((v) => !v);
+                  setVolOpen(false);
+                }}
+                className="flex h-10 min-w-12 items-center justify-center text-xs font-semibold"
+              >
+                {rate}x
+              </button>
             </div>
           </div>
+
+          {/* 倍速档位条：横排悬在按钮排上方、整体落在卡片内（bottom-24：移动端
+              核心排 8–48px、次级排 52–92px，48px 起排会整条压住次级排）；桌面
+              单行排布同位亦在卡内。打开时临时盖住进度条，选档即关 */}
+          {rateMenu && (
+            <div className="absolute inset-x-3 bottom-24 z-10 grid h-11 grid-cols-6 gap-0.5 rounded-sm bg-surface-container-lowest p-0.5 shadow-panel md:h-7">
+              {PLAYER_RATES.map((r) => (
+                <button
+                  key={r}
+                  aria-label={`倍速 ${r}`}
+                  aria-pressed={r === rate}
+                  onClick={() => {
+                    usePlayer.getState().setRate(r);
+                    setRateMenu(false);
+                  }}
+                  className={`rounded-xs py-1 text-xs tabular-nums transition-colors ${
+                    r === rate
+                      ? 'bg-primary-fixed/60 font-bold text-shell-seal'
+                      : 'text-on-surface hover:bg-surface-container'
+                  }`}
+                >
+                  {r}x
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

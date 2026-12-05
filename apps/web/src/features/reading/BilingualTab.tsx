@@ -3,17 +3,20 @@
 /**
  * 「双语精读」标签页（需求 7/9 + 设计稿 _2/_4 字幕工坊）
  *
- * - 字幕跟随播放进度滚动（激活句居中 + 朱砂左边线）：句列表为独立滚动容器，
+ * - 字幕跟随播放进度滚动（激活句居中 + 左缘深朱色条）：句列表为独立滚动容器，
  *   跟播只滚容器不动页面；用户滚轮/触摸浏览期间自动让位，停手片刻恢复跟随
- * - 逐条工坊操作：编辑原文/译文/时间（±100ms 步进）、单句重译（中英互译）、
- *   单句重 STT、下方插入、删除
+ * - 逐条工坊操作：弹窗编辑原文/译文/时间（±100ms 步进）、试听入点~出点后
+ *   回位暂停、单句重译（中英互译）、单句重 STT、下方插入、删除
  * - 卷级操作：导入字幕（整体替换）、导出（srt/vtt × en/zh/双语）、整卷重译、整卷重 STT
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePlayer } from '@/features/player/store';
 import { api, type CueDTO, type JobDTO, type MaterialDetail } from '@/lib/api';
+import { FOCUSABLE_SELECTOR } from '@/lib/focus';
+import { INPUT_CLS } from '@/lib/ui-classes';
 
 /**
  * 用户浏览让位窗口（毫秒）：字幕区内滚轮/触摸浏览期间跟播滚动暂停，
@@ -159,21 +162,22 @@ export function BilingualTab({ cues, material }: { cues: CueDTO[]; material: Mat
   return (
     /* 精读容器：卷级工具条 + 滚动句列表 */
     <div className="flex flex-col py-2">
-      {/* 卷级工具条 */}
-      <div className="deckle sticky top-0 z-10 -mx-1 mb-2 flex flex-wrap items-center gap-2 border-b bg-background/95 px-1 pb-2 pt-1 backdrop-blur">
+      {/* 卷级工具条（随文流不吸顶——页签条的吸顶由页面层粘滞块承担，
+          此处原 sticky 偏移在桌面端也会被壳层顶栏盖住，本就无效） */}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         {/* 跟播开关（浏览让位期间半透明示意：跟播仍开，停手片刻自动追上） */}
         <button
           onClick={() => setFollow((v) => !v)}
           title={followHeld ? '浏览中，跟播暂让位；停手片刻自动恢复跟随' : '跟播：激活句自动居中'}
-          className={`flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs transition-opacity ${
-            follow ? 'text-primary' : 'text-muted-foreground'
+          className={`flex items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md transition-opacity ${
+            follow ? 'text-shell-seal' : 'text-on-surface-variant'
           } ${follow && followHeld ? 'opacity-50' : ''}`}
         >
           <span className="material-symbols-outlined text-sm">{follow ? 'lock' : 'lock_open'}</span>
           跟播
         </button>
         {/* 导入字幕 */}
-        <label className="flex cursor-pointer items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs">
+        <label className="flex cursor-pointer items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high">
           <span className="material-symbols-outlined text-sm">upload</span>
           导入字幕
           <input
@@ -201,21 +205,21 @@ export function BilingualTab({ cues, material }: { cues: CueDTO[]; material: Mat
         {/* 导出字幕：srt 双语（下拉细分 M2） */}
         <a
           href={`/api/materials/${material.id}/subtitles?format=srt&mode=bilingual`}
-          className="flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs"
+          className="flex items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
         >
           <span className="material-symbols-outlined text-sm">download</span>
           导出 SRT
         </a>
         <a
           href={`/api/materials/${material.id}/subtitles?format=vtt&mode=bilingual`}
-          className="flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs"
+          className="flex items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
         >
           导出 VTT
         </a>
         {/* 卷级重译 / 重 STT */}
         <button
           onClick={() => materialAction.mutate({ action: 'retranslate', force: true })}
-          className="flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs"
+          className="flex items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
         >
           <span className="material-symbols-outlined text-sm">translate</span>
           整卷重译
@@ -226,7 +230,7 @@ export function BilingualTab({ cues, material }: { cues: CueDTO[]; material: Mat
               materialAction.mutate({ action: 'restt' });
             }
           }}
-          className="flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs"
+          className="flex items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
         >
           <span className="material-symbols-outlined text-sm">graphic_eq</span>
           重新 STT
@@ -235,13 +239,16 @@ export function BilingualTab({ cues, material }: { cues: CueDTO[]; material: Mat
 
       {/* 活跃任务进度条 */}
       {runningJob && (
-        <div className="mb-3 rounded-md border border-[#b91c1c]/30 bg-[#b91c1c]/5 px-3 py-2">
-          <div className="flex justify-between text-xs">
-            <span>{runningJob.message ?? runningJob.type}</span>
-            <span>{Math.round(runningJob.progress * 100)}%</span>
+        <div className="mb-3 rounded-[8px] bg-surface-container-lowest px-3 py-2 shadow-sm">
+          <div className="flex items-center justify-between text-label-md text-ochre">
+            <span className="truncate">{runningJob.message ?? runningJob.type}</span>
+            <span className="tabular-nums">{Math.round(runningJob.progress * 100)}%</span>
           </div>
-          <div className="mt-1 h-1 overflow-hidden rounded-full bg-border">
-            <div className="h-full bg-primary transition-all" style={{ width: `${runningJob.progress * 100}%` }} />
+          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-container-highest">
+            <div
+              className="h-full rounded-full bg-primary transition-all duration-500"
+              style={{ width: `${Math.max(3, runningJob.progress * 100)}%` }}
+            />
           </div>
         </div>
       )}
@@ -250,7 +257,7 @@ export function BilingualTab({ cues, material }: { cues: CueDTO[]; material: Mat
           链式带动整页；细滚动条贴合纸墨风——Firefox thin / WebKit 窄轨圆角） */}
       <div
         ref={listRef}
-        className="flex max-h-[65dvh] flex-col gap-1.5 overflow-y-auto overscroll-contain pb-2 [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border"
+        className="flex max-h-[65dvh] flex-col gap-1.5 overflow-y-auto overscroll-contain pb-2 [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-outline/40"
       >
         {cues.map((cue) => (
           <CueRow
@@ -273,7 +280,7 @@ export function BilingualTab({ cues, material }: { cues: CueDTO[]; material: Mat
 }
 
 /**
- * 单条句段行：常规态（双语展示 + 跳播）与编辑态（工坊表单）
+ * 单条句段行：常规态（双语展示 + 跳播）与编辑弹窗（工坊表单）
  */
 function CueRow({
   cue,
@@ -304,6 +311,14 @@ function CueRow({
   const [end, setEnd] = useState(cue.endMs);
   const [dirty, setDirty] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  /* 编辑弹窗卡引用：打开时聚焦、Tab 焦点圈定 */
+  const cardRef = useRef<HTMLDivElement>(null);
+  /* 关闭回调 ref：父组件每次渲染都会换新箭头函数，挂进 effect 依赖会在
+     弹窗仍开着时反复重跑并抢回焦点 */
+  const onEditRef = useRef(onEdit);
+  useEffect(() => {
+    onEditRef.current = onEdit;
+  });
 
   useEffect(() => {
     if (editing) {
@@ -315,6 +330,50 @@ function CueRow({
       setSaveError(null);
     }
   }, [editing, cue]);
+
+  /* 弹窗生命周期：焦点移入卡内、Escape 关闭、Tab 不外逃；关闭还焦触发钮。
+     外层行保持挂载（弹窗走 portal），触发钮存续才能还原焦点 */
+  useEffect(() => {
+    if (!editing) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const card = cardRef.current;
+    card?.focus();
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyOverflow = body.style.overflow;
+    html.style.overflow = 'hidden';
+    body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onEditRef.current();
+        return;
+      }
+      if (e.key !== 'Tab' || !card) return;
+      const focusables = card.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
+      if (focusables.length === 0) return;
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
+      const active = document.activeElement;
+      if (active === card || !card.contains(active)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      } else if (e.shiftKey && active === first) {
+        e.preventDefault();
+        last.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+      if (opener?.isConnected) opener.focus();
+    };
+  }, [editing]);
 
   /** 保存编辑（失败就地提示且不退出编辑态——用户输入不丢；此前 void 调用把
    *  rejection 变成未处理 Promise，行停在编辑态却无任何提示） */
@@ -339,108 +398,138 @@ function CueRow({
     return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}.${String(Math.floor((s % 1) * 10))}`;
   };
 
-  if (editing) {
-    return (
-      /* 编辑态：工坊表单（原文/译文/时间 ±100ms/操作） */
-      <div className="deckle rounded-md border-2 border-primary/50 bg-card p-3">
-        {/* 原文 */}
-        <textarea
-          value={en}
-          onChange={(e) => { setEn(e.target.value); setDirty(true); }}
-          className="mb-2 min-h-16 w-full rounded border border-input bg-background p-2 font-serif text-base"
-          placeholder="英文原文"
-        />
-        {/* 译文 */}
-        <textarea
-          value={zh}
-          onChange={(e) => { setZh(e.target.value); setDirty(true); }}
-          className="mb-2 min-h-14 w-full rounded border border-input bg-background p-2 text-sm"
-          placeholder="中文译文（空=未翻译）"
-        />
-        {/* 时间控制：±100ms 步进 + 跳播试听 */}
-        <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-          <TimeStepper label="入点" value={start} onChange={(v) => { setStart(v); setDirty(true); }} />
-          <TimeStepper label="出点" value={end} onChange={(v) => { setEnd(v); setDirty(true); }} />
-          <button
-            className="rounded border border-border px-2 py-1"
-            onClick={() => {
-              // 真实跳播走 pinglc:seek（与常规态点正文跳播同通道，Player 内执行
-              // currentTime 设置）——旧实现只 setCurrentTimeMs 更新 store 显示，
-              // 进度条视觉跳动而音频不动，是「假试听」
-              window.dispatchEvent(new CustomEvent('pinglc:seek', { detail: start }));
-              onEdit();
-            }}
-          >
-            试听
-          </button>
-        </div>
-        {/* 保存失败就地提示（不退出编辑态） */}
-        {saveError && <p className="mb-2 text-xs text-destructive">{saveError}</p>}
-        {/* 操作排 */}
-        <div className="flex flex-wrap gap-2 text-xs">
-          <button className="rounded bg-primary px-3 py-1.5 text-primary-foreground" onClick={() => void save()} disabled={!dirty}>
-            保存{dirty ? '' : '（无改动）'}
-          </button>
-          <button className="rounded border border-border px-3 py-1.5" onClick={onEdit}>
-            收起
-          </button>
-          <button className="rounded border border-border px-3 py-1.5" onClick={() => onRetranslate('en2zh')} disabled={busy}>
-            重新翻译
-          </button>
-          <button className="rounded border border-border px-3 py-1.5" onClick={() => onRetranslate('zh2en')} disabled={busy || !cue.textZh}>
-            译文→英文
-          </button>
-          <button className="rounded border border-border px-3 py-1.5" onClick={onRestt} disabled={busy}>
-            重新 STT
-          </button>
-          <button className="rounded border border-border px-3 py-1.5" onClick={onInsert}>
-            下方插入
-          </button>
-          <button
-            className="rounded border border-destructive/40 px-3 py-1.5 text-destructive"
-            onClick={() => {
-              if (confirm('删除该句段？')) onDelete();
-            }}
-          >
-            删除
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    /* 常规态：双语行（激活句朱砂左边线），点正文跳播，点右上编辑 */
-    <div
-      data-cue-idx={cue.index}
-      className={`deckle group relative rounded-md border bg-card px-3 py-2.5 transition-colors ${
-        active ? 'border-[#b91c1c]/50 bg-[#b91c1c]/[0.04]' : 'border-border'
-      }`}
-    >
-      {/* 激活句左边线 */}
-      {active && <span className="absolute inset-y-0 left-0 w-[3px] rounded-l-md bg-primary" />}
-      {/* 点击正文 → 跳播该句 */}
-      <button
-        className="w-full text-left"
-        onClick={() => {
-          const ev = new CustomEvent('pinglc:seek', { detail: cue.startMs });
-          window.dispatchEvent(ev);
-        }}
+    <>
+      {/* 编辑弹窗：portal 到 body，避开句列表滚动容器的裁剪与滚动链 */}
+      {editing &&
+        createPortal(
+          /* 遮罩：浓墨半透（bg-scrim 单源 token）；仅右上角关闭钮/ Escape 关闭 */
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+            {/* 弹窗卡：白纸卡 + 8px 圆角；超屏时卡内滚动（移动端友好） */}
+            <div
+              ref={cardRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="编辑句段"
+              tabIndex={-1}
+              className="max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-[8px] bg-surface-container-lowest p-5 shadow-lg outline-none"
+            >
+              {/* 头行：标题 + 唯一关闭钮（右上角 X） */}
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="font-serif text-headline-sm text-on-surface">编辑句段</h3>
+                <button
+                  type="button"
+                  onClick={onEdit}
+                  aria-label="关闭编辑"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-sm text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
+                >
+                  <span className="material-symbols-outlined text-[18px]">close</span>
+                </button>
+              </div>
+              {/* 原文 */}
+              <textarea
+                value={en}
+                onChange={(e) => { setEn(e.target.value); setDirty(true); }}
+                className={`${INPUT_CLS} mb-2 min-h-16 w-full p-2 font-serif text-base`}
+                placeholder="英文原文"
+              />
+              {/* 译文 */}
+              <textarea
+                value={zh}
+                onChange={(e) => { setZh(e.target.value); setDirty(true); }}
+                className={`${INPUT_CLS} mb-2 min-h-14 w-full p-2 text-body-sm`}
+                placeholder="中文译文（空=未翻译）"
+              />
+              {/* 时间控制：±100ms 步进 + 单次试听 */}
+              <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+                <TimeStepper label="入点" value={start} onChange={(v) => { setStart(v); setDirty(true); }} />
+                <TimeStepper label="出点" value={end} onChange={(v) => { setEnd(v); setDirty(true); }} />
+                <button
+                  className="rounded-sm bg-surface-container px-2 py-1 text-on-surface transition-colors hover:bg-surface-container-high"
+                  onClick={() => {
+                    // 只播当前入点~出点一次；Player 记下点击前位置，播完回位暂停
+                    window.dispatchEvent(
+                      new CustomEvent('pinglc:play-range', {
+                        detail: { startMs: start, endMs: end, restore: true },
+                      })
+                    );
+                  }}
+                >
+                  试听
+                </button>
+              </div>
+              {/* 保存失败就地提示（不退出编辑态） */}
+              {saveError && <p className="mb-2 text-body-sm text-destructive">{saveError}</p>}
+              {/* 操作排 */}
+              <div className="flex flex-wrap gap-2 text-xs">
+                <button
+                  className="rounded-sm bg-shell-seal px-3 py-1.5 text-on-shell-seal shadow-sm transition-colors hover:bg-primary disabled:opacity-40"
+                  onClick={() => void save()}
+                  disabled={!dirty}
+                >
+                  保存{dirty ? '' : '（无改动）'}
+                </button>
+                <button className="rounded-sm bg-surface-container px-3 py-1.5 text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40" onClick={() => onRetranslate('en2zh')} disabled={busy}>
+                  重新翻译
+                </button>
+                <button className="rounded-sm bg-surface-container px-3 py-1.5 text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40" onClick={() => onRetranslate('zh2en')} disabled={busy || !cue.textZh}>
+                  译文→英文
+                </button>
+                <button className="rounded-sm bg-surface-container px-3 py-1.5 text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40" onClick={onRestt} disabled={busy}>
+                  重新 STT
+                </button>
+                <button className="rounded-sm bg-surface-container px-3 py-1.5 text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40" onClick={onInsert}>
+                  下方插入
+                </button>
+                <button
+                  className="rounded-sm border border-destructive/40 px-3 py-1.5 text-destructive transition-colors hover:bg-destructive/10"
+                  onClick={() => {
+                    if (confirm('删除该句段？')) onDelete();
+                  }}
+                >
+                  删除
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+      {/* 常规态：双语行（激活句压印浅朱底 + 左缘深朱色条），点正文跳播，点右上编辑。
+       content-visibility 让离屏行跳过布局/绘制——1385 句全量渲染不引入
+       虚拟化库的兜底（scrollIntoView 定位不受影响，占位高度 88px 近似行高） */}
+      <div
+        data-cue-idx={cue.index}
+        className={`group relative rounded-[8px] px-3 py-2.5 shadow-sm transition-shadow [content-visibility:auto] [contain-intrinsic-size:auto_88px] hover:shadow-md ${
+          active ? 'bg-primary-fixed/40' : 'bg-surface-container-lowest'
+        }`}
       >
-        <p className="font-serif text-[15px] leading-relaxed">
-          <span className="mr-2 text-xs text-ochre tabular-nums">{fmtMs(cue.startMs)}</span>
-          {cue.textEn}
-        </p>
-        {cue.textZh && <p className="mt-0.5 pl-10 text-sm leading-relaxed text-muted-foreground">{cue.textZh}</p>}
-      </button>
-      {/* 行操作：编辑入口（hover 常显，移动端点行首） */}
-      <div className="mt-1 flex items-center justify-end gap-2 text-xs opacity-0 transition-opacity group-hover:opacity-100 max-md:opacity-60">
-        {cue.isEdited && <span className="mr-auto text-ochre">已纠错</span>}
-        <button onClick={onEdit} className="text-muted-foreground hover:text-primary">
-          编辑
+        {/* 激活句左缘色条（自身圆角贴行卡圆角；行不可 overflow-hidden——
+            flex 列表子项非 visible overflow 会丢 min-height:auto 保底，
+            整列被 max-height 均匀压扁，正文被裁） */}
+        {active && <span aria-hidden className="absolute inset-y-0 left-0 w-1 rounded-l-[8px] bg-shell-seal" />}
+        {/* 点击正文 → 跳播该句 */}
+        <button
+          className="w-full text-left"
+          onClick={() => {
+            const ev = new CustomEvent('pinglc:seek', { detail: cue.startMs });
+            window.dispatchEvent(ev);
+          }}
+        >
+          <p className="font-serif text-[15px] leading-relaxed">
+            <span className="mr-2 text-label-md text-outline tabular-nums">{fmtMs(cue.startMs)}</span>
+            {cue.textEn}
+          </p>
+          {cue.textZh && <p className="mt-0.5 pl-10 text-body-sm leading-relaxed text-on-surface-variant">{cue.textZh}</p>}
         </button>
+        {/* 行操作：编辑入口（hover 常显，移动端点行首） */}
+        <div className="mt-1 flex items-center justify-end gap-2 text-label-md opacity-0 transition-opacity group-hover:opacity-100 max-md:opacity-60">
+          {cue.isEdited && <span className="mr-auto text-outline">已纠错</span>}
+          <button onClick={onEdit} className="text-on-surface-variant hover:text-shell-seal">
+            编辑
+          </button>
+        </div>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -450,12 +539,18 @@ function CueRow({
 function TimeStepper({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
   return (
     <span className="flex items-center gap-1">
-      <span className="text-muted-foreground">{label}</span>
-      <button className="rounded border border-border px-1.5 py-0.5" onClick={() => onChange(Math.max(0, value - 100))}>
+      <span className="text-on-surface-variant">{label}</span>
+      <button
+        className="rounded-sm bg-surface-container px-1.5 py-0.5 text-on-surface transition-colors hover:bg-surface-container-high"
+        onClick={() => onChange(Math.max(0, value - 100))}
+      >
         −
       </button>
       <span className="tabular-nums">{(value / 1000).toFixed(2)}s</span>
-      <button className="rounded border border-border px-1.5 py-0.5" onClick={() => onChange(value + 100)}>
+      <button
+        className="rounded-sm bg-surface-container px-1.5 py-0.5 text-on-surface transition-colors hover:bg-surface-container-high"
+        onClick={() => onChange(value + 100)}
+      >
         +
       </button>
     </span>

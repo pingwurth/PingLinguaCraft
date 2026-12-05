@@ -4,7 +4,7 @@
  */
 
 import { NextResponse } from 'next/server';
-import { eq } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
 import { countListenedBits } from '@pinglc/core';
 import { getDb } from '@/lib/db';
 import { cues, learningProgress } from '@/lib/db/schema';
@@ -37,11 +37,13 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       maskBuf = null;
     }
   }
+  // count(*) 聚下推 SQL——旧实现拉全部行对象到 JS 只为 .length（每 5s 上报
+  // 一次，1385 句材料每次白搬 1385 行）
   const total = db
-    .select({ id: cues.id })
+    .select({ total: count() })
     .from(cues)
     .where(eq(cues.materialId, materialId))
-    .all().length;
+    .all()[0]!.total;
   const now = new Date();
   const existing = db
     .select({

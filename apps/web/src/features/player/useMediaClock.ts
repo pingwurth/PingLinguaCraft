@@ -71,7 +71,10 @@ export function useMediaClock<T extends HTMLMediaElement>(mediaRef: React.RefObj
       // —— 单句播放区间：到点自动暂停（听写/跟读的「听原文」）——
       // 判定必须先于循环回跳：循环条件命中会提前 return，「听一次」将变成无限循环
       if (s.playRange && t >= s.playRange.endMs && !media.paused) {
+        const { restoreMs } = s.playRange;
         media.pause();
+        // 工坊试听：播完回位再暂停，暂停位置=点击试听前的位置
+        if (restoreMs != null) media.currentTime = restoreMs / 1000;
         s.setPlayRange(null);
         return;
       }

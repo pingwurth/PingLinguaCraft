@@ -10,6 +10,18 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { INPUT_CLS } from '@/lib/ui-classes';
+
+/**
+ * 选择题选项钮着色（交卷判对 → 误选 → 已选 → 默认；早返回拍平多态，
+ * 底色/文字色一处给全不在元素上重复）
+ */
+function optionTone(right: boolean, wrongPick: boolean, picked: boolean): string {
+  if (right) return 'border-secondary bg-secondary/5 text-secondary';
+  if (wrongPick) return 'border-destructive bg-destructive/5 text-destructive';
+  if (picked) return 'border-shell-seal bg-primary-fixed/50 text-shell-seal';
+  return 'border-surface-container-high text-on-surface hover:bg-surface-container-low';
+}
 
 /** 测验数据（与 lib/quiz 的 zod schema 对应的客户端形态） */
 type QQuizData = {
@@ -154,31 +166,34 @@ export function QuizTab({ materialId }: { materialId: number }) {
   /* —— 渲染 —— */
 
   if (quizQuery.isLoading) {
-    return <div className="py-16 text-center text-sm text-muted-foreground">装载中…</div>;
+    return <div className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</div>;
   }
 
   /* 无测验 / 生成中 */
   if (!quizQuery.data?.quiz) {
     return (
       <div className="flex flex-col items-center gap-4 py-12">
-        <span className="material-symbols-outlined text-4xl text-ochre">quiz</span>
-        <p className="font-serif text-lg">尚未出题</p>
-        <p className="max-w-sm text-center text-xs text-muted-foreground">
+        <span className="material-symbols-outlined text-4xl text-outline">quiz</span>
+        <p className="font-serif text-lg text-on-surface">尚未出题</p>
+        <p className="max-w-sm text-center text-body-sm text-on-surface-variant">
           AI 将基于本材料的句段命制 5 道题：2 选择 · 2 填空 · 1 问答（需在设置页配置 LLM 档案）
         </p>
         {generating ? (
-          <div className="w-full max-w-sm rounded-md border bg-card p-4">
-            <p className="text-xs">{genStatus?.message ?? '出题中…'}</p>
-            <div className="mt-2 h-1 overflow-hidden rounded-full bg-border">
-              <div className="h-full bg-primary transition-all" style={{ width: `${Math.max(5, (genStatus?.progress ?? 0) * 100)}%` }} />
+          <div className="w-full max-w-sm rounded-[8px] bg-surface-container-lowest p-4 shadow-sm">
+            <p className="text-label-md text-ochre">{genStatus?.message ?? '出题中…'}</p>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-container-highest">
+              <div
+                className="h-full rounded-full bg-primary transition-all duration-500"
+                style={{ width: `${Math.max(5, (genStatus?.progress ?? 0) * 100)}%` }}
+              />
             </div>
-            {genStatus?.status === 'failed' && <p className="mt-2 text-xs text-destructive">出题失败，可重试</p>}
+            {genStatus?.status === 'failed' && <p className="mt-2 text-body-sm text-destructive">出题失败，可重试</p>}
           </div>
         ) : (
           <button
             onClick={() => generate.mutate()}
             disabled={generate.isPending}
-            className="rounded-md bg-primary px-6 py-2.5 text-sm text-primary-foreground disabled:opacity-40"
+            className="rounded-sm bg-shell-seal px-6 py-2.5 text-body-sm text-on-shell-seal shadow-sm transition-colors hover:bg-primary disabled:opacity-40"
           >
             {generate.isPending ? '提交中…' : genStatus?.status === 'failed' ? '重新生成' : '生成测验'}
           </button>
@@ -194,25 +209,25 @@ export function QuizTab({ materialId }: { materialId: number }) {
     <div className="flex flex-col gap-4 py-4">
       {/* 卷头：标题 + 重新生成 + 错题入口 */}
       <header className="flex items-center gap-2">
-        <h3 className="font-serif text-lg">{data.title}</h3>
-        <span className="text-xs text-ochre">{quizQuery.data.quiz.provider ?? ''}</span>
+        <h3 className="font-serif text-lg text-on-surface">{data.title}</h3>
+        <span className="shrink-0 whitespace-nowrap text-label-md text-outline">{quizQuery.data.quiz.provider ?? ''}</span>
         <button
           onClick={() => {
             if (!generating && confirm('重新生成将替换当前测验（作答记录保留），确定？')) generate.mutate();
           }}
           disabled={generating}
-          className="deckle ml-auto rounded-md border px-2.5 py-1 text-xs disabled:opacity-40"
+          className="ml-auto shrink-0 whitespace-nowrap rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40"
         >
           {generating ? '出题中…' : '重新出题'}
         </button>
-        <button onClick={() => setShowWrong((v) => !v)} className="deckle rounded-md border px-2.5 py-1 text-xs">
+        <button onClick={() => setShowWrong((v) => !v)} className="shrink-0 whitespace-nowrap rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high">
           错题 {quizQuery.data.wrongCount}
         </button>
       </header>
 
       {/* 成绩条（交卷后；问答自评会实时更新） */}
       {grade && (
-        <div className={`rounded-md p-3 text-sm ${grade.correctCount === grade.total ? 'bg-secondary/10 text-secondary' : 'bg-primary/5 text-primary'}`}>
+        <div className={`rounded-sm border p-3 text-body-sm ${grade.correctCount === grade.total ? 'border-secondary/40 bg-secondary/5 text-secondary' : 'border-shell-seal/20 bg-primary-fixed/40 text-shell-seal'}`}>
           成绩：{grade.correctCount} / {grade.total}
           {grade.correctCount === grade.total ? ' · 全对！' : '（错题已入错题本，可回顾重练）'}
         </div>
@@ -223,9 +238,9 @@ export function QuizTab({ materialId }: { materialId: number }) {
         const result = grade?.results[qi];
         const qaChecked = result ? selfChecks[result.attemptId] : undefined;
         return (
-          <article key={qi} className="deckle rounded-md border bg-card p-4">
-            <p className="mb-3 font-serif text-base leading-relaxed">
-              <span className="mr-2 text-ochre">Q{qi + 1}</span>
+          <article key={qi} className="rounded-[8px] bg-surface-container-lowest p-4 shadow-sm">
+            <p className="mb-3 font-serif text-base leading-relaxed text-on-surface">
+              <span className="mr-2 text-outline">Q{qi + 1}</span>
               {q.type === 'choice' ? q.stem : q.type === 'cloze' ? q.sentence : q.question}
             </p>
 
@@ -240,15 +255,7 @@ export function QuizTab({ materialId }: { materialId: number }) {
                     key={oi}
                     disabled={submitted}
                     onClick={() => setAnswers((prev) => prev.map((v, i) => (i === qi ? oi : v)))}
-                    className={`mb-1.5 block w-full rounded-md border px-3 py-2 text-left text-sm transition-colors ${
-                      right
-                        ? 'border-secondary bg-secondary/10 text-secondary'
-                        : wrongPick
-                          ? 'border-destructive bg-destructive/5 text-destructive'
-                          : picked
-                            ? 'border-primary bg-primary/5'
-                            : 'border-border hover:bg-accent'
-                    }`}
+                    className={`mb-1.5 block w-full rounded-sm border px-3 py-2 text-left text-body-sm transition-colors ${optionTone(right, wrongPick, picked)}`}
                   >
                     {String.fromCharCode(65 + oi)}. {opt}
                   </button>
@@ -258,12 +265,12 @@ export function QuizTab({ materialId }: { materialId: number }) {
             {/* 填空题 */}
             {q.type === 'cloze' && !submitted && (
               <>
-                {q.hint && <p className="mb-2 text-xs text-ochre">提示：{q.hint}</p>}
+                {q.hint && <p className="mb-2 text-body-sm text-outline">提示：{q.hint}</p>}
                 <input
                   value={(answers[qi] as string) ?? ''}
                   onChange={(e) => setAnswers((prev) => prev.map((v, i) => (i === qi ? e.target.value : v)))}
                   placeholder="填入挖掉的词…"
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  className={`${INPUT_CLS} w-full px-3 py-2 text-body-sm`}
                 />
               </>
             )}
@@ -274,38 +281,38 @@ export function QuizTab({ materialId }: { materialId: number }) {
                 value={(answers[qi] as string) ?? ''}
                 onChange={(e) => setAnswers((prev) => prev.map((v, i) => (i === qi ? e.target.value : v)))}
                 placeholder="用自己的话回答…"
-                className="min-h-20 w-full rounded-md border border-input bg-background p-2.5 text-sm"
+                className={`${INPUT_CLS} min-h-20 w-full p-2.5 text-body-sm`}
               />
             )}
 
             {/* 问答题：交卷后 = 参考答案 + 两段式自评 */}
             {q.type === 'qa' && submitted && (
-              <div className="rounded-md bg-muted/50 p-3 text-sm">
-                <p className="text-xs text-muted-foreground">你的回答</p>
+              <div className="rounded-sm bg-surface-container-low p-3 text-body-sm">
+                <p className="text-body-sm text-on-surface-variant">你的回答</p>
                 <p className="mt-1">{(answers[qi] as string) || '（未作答）'}</p>
-                <p className="mt-2 text-xs text-muted-foreground">参考答案</p>
+                <p className="mt-2 text-body-sm text-on-surface-variant">参考答案</p>
                 <p className="mt-1 font-serif">{q.referenceAnswer}</p>
                 {qaChecked === undefined ? (
                   <div className="mt-3 flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground">对照后自评：</span>
+                    <span className="text-body-sm text-on-surface-variant">对照后自评：</span>
                     {/* 提交中禁用双按钮：连点会重复 POST，成功后的 qaChecked 才是幂等闸 */}
                     <button
                       onClick={() => result && selfCheck.mutate({ attemptId: result.attemptId, correct: true })}
                       disabled={selfCheck.isPending}
-                      className="rounded bg-secondary px-3 py-1 text-xs text-secondary-foreground disabled:opacity-40"
+                      className="rounded-sm bg-secondary px-3 py-1 text-label-md text-secondary-foreground transition-colors disabled:opacity-40"
                     >
                       我掌握了
                     </button>
                     <button
                       onClick={() => result && selfCheck.mutate({ attemptId: result.attemptId, correct: false })}
                       disabled={selfCheck.isPending}
-                      className="rounded border border-border px-3 py-1 text-xs disabled:opacity-40"
+                      className="rounded-sm bg-surface-container px-3 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40"
                     >
                       还没掌握
                     </button>
                   </div>
                 ) : (
-                  <p className={`mt-3 text-xs ${qaChecked ? 'text-secondary' : 'text-destructive'}`}>
+                  <p className={`mt-3 text-body-sm ${qaChecked ? 'text-secondary' : 'text-destructive'}`}>
                     {qaChecked ? '✓ 已自评掌握' : '未掌握 —— 已记入错题本'}
                   </p>
                 )}
@@ -314,8 +321,8 @@ export function QuizTab({ materialId }: { materialId: number }) {
 
             {/* 解析（交卷后；qa 的解析随参考答案展示） */}
             {submitted && q.type !== 'qa' && (
-              <div className="mt-3 border-t border-border pt-2 text-xs leading-relaxed text-muted-foreground">
-                <span className="font-medium text-foreground">解析：</span>
+              <div className="mt-3 border-t border-surface-container-high pt-2 text-body-sm leading-relaxed text-on-surface-variant">
+                <span className="font-medium text-on-surface">解析：</span>
                 {q.explanation}
                 {q.type === 'cloze' && <span className="ml-1 text-secondary">答案：{q.answer}</span>}
               </div>
@@ -329,7 +336,7 @@ export function QuizTab({ materialId }: { materialId: number }) {
         <button
           onClick={() => submit.mutate()}
           disabled={submit.isPending || answers.every((a) => a === null || a === '')}
-          className="rounded-md bg-primary py-3 text-sm text-primary-foreground disabled:opacity-40"
+          className="rounded-sm bg-shell-seal py-3 text-body-sm text-on-shell-seal shadow-sm transition-colors hover:bg-primary disabled:opacity-40"
         >
           {submit.isPending ? '判分中…' : '交卷（问答题交卷后对照参考答案自评）'}
         </button>
@@ -341,7 +348,7 @@ export function QuizTab({ materialId }: { materialId: number }) {
             setSelfChecks({});
             setAnswers(data.questions.map(() => null));
           }}
-          className="deckle rounded-md border py-3 text-sm"
+          className="rounded-sm bg-surface-container py-3 text-body-sm text-on-surface transition-colors hover:bg-surface-container-high"
         >
           重做本卷
         </button>
@@ -349,18 +356,18 @@ export function QuizTab({ materialId }: { materialId: number }) {
 
       {/* 错题回顾面板 */}
       {showWrong && (
-        <section className="deckle rounded-md border bg-card p-4">
-          <h4 className="mb-3 text-sm font-medium">错题回顾</h4>
+        <section className="rounded-[8px] bg-surface-container-lowest p-4 shadow-sm">
+          <h4 className="mb-3 text-title-sm text-on-surface">错题回顾</h4>
           {wrong.isLoading ? (
-            <p className="text-xs text-muted-foreground">装载中…</p>
+            <p className="text-body-sm text-on-surface-variant">装载中…</p>
           ) : (wrong.data?.wrong ?? []).length === 0 ? (
-            <p className="text-xs text-muted-foreground">没有错题，保持！</p>
+            <p className="text-body-sm text-on-surface-variant">没有错题，保持！</p>
           ) : (
             <div className="flex flex-col gap-2">
               {(wrong.data?.wrong ?? []).map((w) => (
-                <div key={w.id} className="rounded-md bg-muted/40 p-3 text-xs">
+                <div key={w.id} className="rounded-sm bg-surface-container-low p-3 text-body-sm">
                   <p className="font-medium">
-                    <span className="mr-1 text-ochre">[{w.type === 'choice' ? '选择' : w.type === 'cloze' ? '填空' : '问答'}]</span>
+                    <span className="mr-1 text-outline">[{w.type === 'choice' ? '选择' : w.type === 'cloze' ? '填空' : '问答'}]</span>
                     {w.question.type === 'choice' ? w.question.stem : w.question.type === 'cloze' ? w.question.sentence : w.question.question}
                   </p>
                   {w.userAnswer && w.userAnswer !== 'self-ok' && (
@@ -375,7 +382,7 @@ export function QuizTab({ materialId }: { materialId: number }) {
                         : w.question.referenceAnswer}
                   </p>
                   {'explanation' in w.question && w.question.explanation && (
-                    <p className="mt-1 text-muted-foreground">{w.question.explanation}</p>
+                    <p className="mt-1 text-on-surface-variant">{w.question.explanation}</p>
                   )}
                 </div>
               ))}

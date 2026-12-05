@@ -15,6 +15,7 @@ import { extractWords } from '@pinglc/core';
 import { usePlayer } from '@/features/player/store';
 import { MarkdownView } from '@/components/MarkdownView';
 import { api, type CueDTO } from '@/lib/api';
+import { INPUT_CLS } from '@/lib/ui-classes';
 
 /**
  * 当前句标签页
@@ -48,8 +49,9 @@ export function CurrentSentenceTab({
     }
   }, [cue, noteEdit, noteLoadedFor]);
 
-  /** 词列表（保留标点上下文中的词，点击命中朗读） */
-  const words = useMemo(() => (cue ? extractWords(cue.textEn) : []), [cue]);
+  /** 词块列表：按空白切原句，标点随词原样展示（extractWords 只出字母词，
+   *  用它渲染会让当前句永远丢标点）；朗读/点词时再取块内字母词 */
+  const tokens = useMemo(() => (cue ? cue.textEn.split(/\s+/).filter(Boolean) : []), [cue]);
 
   /** 复制到剪贴板 + toast */
   const copy = async (text: string | null, label: string) => {
@@ -164,9 +166,9 @@ export function CurrentSentenceTab({
   if (!cue) {
     return (
       /* 防御空态：仅字幕数据未就绪时会到（展示句已由页面层三级回退保证） */
-      <div className="flex flex-col items-center py-16 text-muted-foreground">
-        <span className="material-symbols-outlined mb-2 text-3xl">graphic_eq</span>
-        <p className="text-sm">字幕尚未就绪…</p>
+      <div className="flex flex-col items-center py-16 text-on-surface-variant">
+        <span className="material-symbols-outlined mb-2 text-3xl text-outline">graphic_eq</span>
+        <p className="text-body-sm">字幕尚未就绪…</p>
       </div>
     );
   }
@@ -176,24 +178,32 @@ export function CurrentSentenceTab({
     <div className="flex flex-col gap-4 py-4">
       {/* 英文原文：词级 span，点击 = 暂停 + 朗读 + 气泡（需求 8） */}
       <p className="font-serif text-xl leading-loose md:text-2xl">
-        {words.map((w, i) => (
-          <span
-            key={i}
-            className="cursor-pointer rounded-sm px-[1px] transition-colors hover:bg-primary/10"
-            onClick={(e) => {
-              // 需求 8：点词先停止播放（真实媒体暂停），再朗读该词
-              window.dispatchEvent(new CustomEvent('pinglc:pause'));
-              usePlayer.getState().speakWord(w);
-              setWordPopover({ word: w, x: e.clientX, y: e.clientY });
-            }}
-          >
-            {w}
-          </span>
-        )).reduce<React.ReactNode[]>((acc, el, i) => (i === 0 ? [el] : [...acc, ' ', el]), [])}
+        {tokens.map((tok, i) => {
+          /* 朗读/气泡取块内首字母词（"AI‚"→"AI"），纯标点块无可读词则不可点 */
+          const w = extractWords(tok)[0];
+          return (
+            <span
+              key={i}
+              className="cursor-pointer rounded-sm px-[1px] transition-colors hover:bg-primary-fixed/60"
+              onClick={
+                w
+                  ? (e) => {
+                      // 需求 8：点词先停止播放（真实媒体暂停），再朗读该词
+                      window.dispatchEvent(new CustomEvent('pinglc:pause'));
+                      usePlayer.getState().speakWord(w);
+                      setWordPopover({ word: w, x: e.clientX, y: e.clientY });
+                    }
+                  : undefined
+              }
+            >
+              {tok}
+            </span>
+          );
+        }).reduce<React.ReactNode[]>((acc, el, i) => (i === 0 ? [el] : [...acc, ' ', el]), [])}
       </p>
 
       {/* 中文译文 */}
-      {cue.textZh && <p className="text-base leading-relaxed text-muted-foreground">{cue.textZh}</p>}
+      {cue.textZh && <p className="text-body-md leading-relaxed text-on-surface-variant">{cue.textZh}</p>}
 
       {/* 操作排：复制原文/译文、AI 解析收藏 */}
       <div className="flex flex-wrap gap-2">
@@ -211,27 +221,27 @@ export function CurrentSentenceTab({
           busy={level.isPending}
           onClick={() => void ensureLevel()}
         />
-        <span className="ml-auto self-center text-xs text-ochre">
+        <span className="ml-auto self-center text-label-md text-outline">
           第 {index + 1} 句
           {cue.sttConfidence != null && ` · 置信 ${Math.round(cue.sttConfidence * 100)}%`}
         </span>
       </div>
 
       {/* 句子笔记：预览/编辑切换 */}
-      <section className="deckle rounded-md border bg-card p-4">
+      <section className="rounded-[8px] bg-surface-container-lowest p-4 shadow-sm">
         <div className="mb-2 flex items-center justify-between">
-          <h3 className="font-serif text-sm font-medium">句子笔记</h3>
+          <h3 className="text-title-sm text-on-surface">句子笔记</h3>
           {noteEdit ? (
             <div className="flex gap-2">
               <button
-                className="rounded bg-primary px-3 py-1 text-xs text-primary-foreground"
+                className="rounded-sm bg-shell-seal px-3 py-1 text-label-md text-on-shell-seal shadow-sm transition-colors hover:bg-primary disabled:opacity-40"
                 onClick={() => saveNote.mutate(note)}
                 disabled={saveNote.isPending}
               >
                 保存
               </button>
               <button
-                className="rounded border border-border px-3 py-1 text-xs"
+                className="rounded-sm bg-surface-container px-3 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
                 onClick={() => setNoteEdit(false)}
               >
                 取消
@@ -239,7 +249,7 @@ export function CurrentSentenceTab({
             </div>
           ) : (
             <button
-              className="rounded border border-border px-3 py-1 text-xs"
+              className="rounded-sm bg-surface-container px-3 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
               onClick={() => setNoteEdit(true)}
             >
               编辑
@@ -253,9 +263,9 @@ export function CurrentSentenceTab({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="用 Markdown 记笔记…"
-              className="min-h-40 flex-1 rounded border border-input bg-background p-3 font-mono text-xs"
+              className={`${INPUT_CLS} min-h-40 flex-1 p-3 font-mono text-base`}
             />
-            <div className="min-h-40 flex-1 rounded border border-border bg-background p-3">
+            <div className="min-h-40 flex-1 rounded-sm bg-surface-container-low p-3">
               <MarkdownView source={note} />
             </div>
           </div>
@@ -267,10 +277,14 @@ export function CurrentSentenceTab({
       {/* AI 关卡页弹窗（沙箱 iframe：无同源权限，CSP 由服务路由下发） */}
       {levelOpen !== null && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4" onClick={() => setLevelOpen(null)}>
-          <div className="deckle flex h-[80dvh] w-full max-w-2xl flex-col overflow-hidden rounded-lg border bg-background" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
-              <h4 className="font-serif text-sm">本句闯关 · AI 关卡</h4>
-              <button onClick={() => setLevelOpen(null)} aria-label="关闭关卡" className="flex size-8 items-center justify-center rounded">
+          <div className="flex h-[80dvh] w-full max-w-2xl flex-col overflow-hidden rounded-[8px] bg-surface-container-lowest shadow-lg" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-surface-container-high px-4 py-2.5">
+              <h4 className="font-serif text-title-sm text-on-surface">本句闯关 · AI 关卡</h4>
+              <button
+                onClick={() => setLevelOpen(null)}
+                aria-label="关闭关卡"
+                className="flex size-8 items-center justify-center rounded-sm text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
+              >
                 <span className="material-symbols-outlined text-lg">close</span>
               </button>
             </div>
@@ -288,7 +302,7 @@ export function CurrentSentenceTab({
       {/* toast 提示（复用全局样式，居底浮出） */}
       {toast && (
         <div className="fixed inset-x-0 bottom-24 z-40 flex justify-center md:bottom-8">
-          <p className="rounded-md bg-foreground px-4 py-2 text-xs text-background">{toast}</p>
+          <p className="rounded-sm bg-on-surface px-4 py-2 text-label-md text-surface">{toast}</p>
         </div>
       )}
 
@@ -297,17 +311,17 @@ export function CurrentSentenceTab({
         <>
           <div className="fixed inset-0 z-40" onClick={() => setWordPopover(null)} />
           <div
-            className="deckle fixed z-50 flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm shadow-lg"
+            className="fixed z-50 flex items-center gap-2 rounded-md border border-surface-container-high bg-surface-container-lowest px-3 py-2 text-body-sm shadow-panel"
             style={{ left: Math.min(wordPopover.x, window.innerWidth - 180), top: wordPopover.y + 16 }}
           >
             {/* 单词本体：可再次朗读 */}
             <button
-              className="font-serif font-medium text-primary"
+              className="font-serif font-medium text-shell-seal"
               onClick={() => usePlayer.getState().speakWord(wordPopover.word)}
             >
               {wordPopover.word}
             </button>
-            <span className="text-xs text-ochre">朗读中…</span>
+            <span className="text-label-md text-outline">朗读中…</span>
             <button
               className="rounded bg-secondary px-2 py-1 text-xs text-secondary-foreground"
               onClick={() => addWord.mutate(wordPopover.word)}
@@ -323,7 +337,7 @@ export function CurrentSentenceTab({
 }
 
 /**
- * 操作小按钮（纸墨 chip）
+ * 操作小按钮（冷灰压印 chip）
  */
 function ActionChip({
   icon,
@@ -340,9 +354,9 @@ function ActionChip({
     <button
       onClick={onClick}
       disabled={busy}
-      className="flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-1.5 text-xs text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+      className="flex items-center gap-1.5 rounded-sm bg-surface-container px-3 py-1.5 text-label-md text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40"
     >
-      <span className="material-symbols-outlined text-base">{busy ? 'hourglass_top' : icon}</span>
+      <span className="material-symbols-outlined text-base text-outline">{busy ? 'hourglass_top' : icon}</span>
       {label}
     </button>
   );

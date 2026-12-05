@@ -89,6 +89,17 @@ world
     expect(cues[0]!.textEn).toBe('Hello\nworld');
     expect(cues[0]!.textZh).toBeNull();
   });
+
+  it('乱码标点归一化：‚→, ．→. ˳→。；剥离 ZWNJ/ZWSP', () => {
+    const srt = `1
+00:00:01,000 --> 00:00:02,000
+The AI‚ but ta\u200Crn off．
+想象\u200B一下˳
+`;
+    const { cues } = parseSrt(srt);
+    expect(cues[0]!.textEn).toBe('The AI, but tarn off.');
+    expect(cues[0]!.textZh).toBe('想象一下。');
+  });
 });
 
 describe('VTT 解析', () => {

@@ -1,10 +1,14 @@
 'use client';
 
 /**
- * 精读播放页（M1 核心页面，设计稿 _1 移动 / ai_1 桌面）
+ * 精读播放页（M1 核心页面）
  *
- * 结构（移动端自上而下）：sticky 播放器 → 句段标签条（当前句/双语精读，
- * M2 增听写/跟读/测验）→ 滚动内容区。桌面端播放器与内容左右分栏（md+）。
+ * 结构（移动端自上而下）：卷首抬头卡（面包屑 + 深朱竖条衬线题名 + 韵数徽记 + 闯关，
+ * 与首页卷首抬头卡同构）→ 粘滞块（播放器 + 页签条一体，<md 吸在壳层顶栏下沿，
+ * 页签永不被播放器盖住；≥md 随文流）→ 页签内容（当前句/双语精读/听写/跟读/测验）。
+ * 桌面端同为单列居中（max-w-6xl），不分栏。
+ * 视觉：案头壳稿冷灰词汇（bg-surface 页底 + surface-container 卡族 + 深朱/竹青强调），
+ * 与首页/藏经阁/导入向导同构。
  * 字幕未就绪时显示处理进度（任务轮询）。
  */
 
@@ -19,6 +23,10 @@ import { DictationTab } from '@/features/practice/DictationTab';
 import { ShadowingTab } from '@/features/practice/ShadowingTab';
 import { QuizTab } from '@/features/practice/QuizTab';
 import { usePlayer } from '@/features/player/store';
+import { HOME_QUERY_KEY } from '@/features/home/query-keys';
+import type { HomeData } from '@/features/home/types';
+import { SOURCE_META } from '@/lib/material-meta';
+import { fmtMs } from '@/lib/format';
 import { api, type CueDTO, type JobDTO, type MaterialDetail, type ProgressDTO } from '@/lib/api';
 
 /** 标签页标识（需求 7：当前句/双语精读/听写/跟读/测验） */
@@ -46,6 +54,17 @@ function displayCueIndex(active: number, sticky: number, cues: CueDTO[], posMs: 
   if (hit >= 0) return hit;
   const next = cues.findIndex((c) => c.startMs > posMs);
   return next === -1 ? cues.length - 1 : next;
+}
+
+/**
+ * 「上次研习」徽记三态元数据（文案 + 色调早返回，替代嵌套三元）：
+ * 从未研习 → 未开卷；整篇听过 → 已完卷（竹青）；其余 → 研读句位（深朱）
+ * @param progress 学习进度（null = 从未研习）
+ */
+function studyMeta(progress: ProgressDTO | null): { value: string; tone: string } {
+  if (!progress) return { value: '未开卷', tone: 'text-on-surface' };
+  if (progress.listenedThrough) return { value: '已完卷', tone: 'text-shell-bamboo' };
+  return { value: `第 ${progress.maxCueIndex + 1} 句`, tone: 'text-shell-seal' };
 }
 
 /**
@@ -85,6 +104,14 @@ export default function MaterialPage({
     queryKey: ['material', materialId],
     queryFn: () =>
       api<{ material: MaterialDetail; progress: ProgressDTO | null }>(`/api/materials/${materialId}`),
+  });
+
+  /* 所属卷名（抬头卡面包屑用）：与壳层 AppShell 同 key 同 staleTime——共用
+     ['home'] 缓存 observer，零额外请求；缓存未到/失败时回落「材料集」占位 */
+  const home = useQuery({
+    queryKey: HOME_QUERY_KEY,
+    queryFn: () => api<HomeData>('/api/home'),
+    staleTime: 60_000,
   });
 
   /* 句段全量（与 detail 并行发——不设 enabled 门：未 ready 时接口返回空数组；
@@ -134,37 +161,49 @@ export default function MaterialPage({
   }, [jobs.data, detail]);
 
   if (detail.isLoading) {
-    /* 骨架屏：与最终页面同形状（标题行 + 播放器 + 标签条 + 文案区），首帧
+    /* 骨架屏：与新页面同形状（抬头卡 + 播放器 + 页签轨 + 文案区），首帧
        即有结构，替代单行「装载中…」文案（本页纯 client，loading.tsx 只覆盖
        RSC 阶段，帮不上客户端 fetch） */
     return (
-      <div className="mx-auto w-full max-w-6xl px-3 pb-8 pt-3 md:px-8 md:pt-6">
-        {/* 标题行占位 */}
-        <div className="mb-3 h-6 w-2/5 animate-pulse rounded bg-muted" />
-        {/* 播放器占位（与音频衬面同量级高度） */}
-        <div className="h-28 animate-pulse rounded-md bg-muted md:h-36" />
-        {/* 标签条占位（5 个标签） */}
-        <div className="mt-3 flex gap-6">
-          {Array.from({ length: 5 }, (_, i) => (
-            <div key={i} className="h-5 w-14 animate-pulse rounded bg-muted" />
-          ))}
-        </div>
-        {/* 文案区占位 */}
-        <div className="mt-6 space-y-3">
-          <div className="h-4 w-4/5 animate-pulse rounded bg-muted" />
-          <div className="h-4 w-3/5 animate-pulse rounded bg-muted" />
-          <div className="h-4 w-2/3 animate-pulse rounded bg-muted" />
+      <div className="w-full bg-surface px-5 py-6 md:px-10 md:py-10 md:pb-16">
+        <div className="mx-auto w-full max-w-6xl">
+          {/* 抬头卡占位 */}
+          <div className="mb-5 h-40 animate-pulse rounded-[8px] bg-surface-container md:h-44" />
+          {/* 播放器占位（与音频衬面同量级高度） */}
+          <div className="h-28 animate-pulse rounded-[8px] bg-surface-container md:h-36" />
+          {/* 页签轨占位（5 个页签） */}
+          <div className="mt-2 flex gap-1 rounded-[8px] bg-surface-container-low p-1">
+            {Array.from({ length: 5 }, (_, i) => (
+              <div key={i} className="h-9 flex-1 animate-pulse rounded-sm bg-surface-container" />
+            ))}
+          </div>
+          {/* 内容区占位 */}
+          <div className="mt-6 space-y-3">
+            <div className="h-4 w-4/5 animate-pulse rounded-sm bg-surface-container" />
+            <div className="h-4 w-3/5 animate-pulse rounded-sm bg-surface-container" />
+            <div className="h-4 w-2/3 animate-pulse rounded-sm bg-surface-container" />
+          </div>
         </div>
       </div>
     );
   }
   if (detail.isError || !detail.data) {
-    return <div className="p-10 text-center text-sm text-destructive">材料不存在</div>;
+    return (
+      <div className="w-full bg-surface px-5 py-6 md:px-10 md:py-10">
+        <p className="py-16 text-center text-body-sm text-destructive">材料不存在</p>
+      </div>
+    );
   }
 
   const { material, progress } = detail.data;
   const cues = cuesQuery.data?.cues ?? [];
   const activeJob = jobs.data?.jobs.find((j) => j.status === 'queued' || j.status === 'running');
+
+  /* 展示元单源：来源类型（未知类型回退音频，与首页行卡同口径）+ 所属卷名 + 上次研习三态 */
+  const src = SOURCE_META[material.sourceType] ?? SOURCE_META.audio!;
+  const collectionName =
+    home.data?.collections.find((c) => c.id === material.collectionId)?.name ?? '材料集';
+  const study = studyMeta(progress);
 
   /* 定位值：深链优先，无深链回落续播位置（上界夹取在 Player 内统一处理，
    * 两条路径共用 clampSeekMs 助手，此处不再各自夹）。fromDeepLink 与取值
@@ -197,74 +236,125 @@ export default function MaterialPage({
   const activeCue = cues[displayIdx] ?? null;
 
   return (
-    /* 播放页容器：移动单列 / 桌面左右分栏 */
-    <div className="mx-auto w-full max-w-6xl px-3 pb-8 pt-3 md:px-8 md:pt-6">
-      {/* 面包屑标题 + 闯关入口（需求 17：听过一遍解锁） */}
-      <header className="mb-3 flex items-baseline gap-2">
-        <h1 className="truncate font-serif text-lg md:text-xl">{material.title}</h1>
-        <span className="ml-auto shrink-0 text-xs text-ochre">
-          {material.sentenceCount ?? '—'} 句 · {material.uniqueWordCount ?? '—'} 词
-        </span>
-        <Link
-          href={`/material/${material.id}/challenge`}
-          className={`flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1 text-xs ${
-            progress?.listenedThrough ? 'bg-primary text-primary-foreground' : 'border border-ochre/40 text-ochre'
-          }`}
-        >
-          <span className="material-symbols-outlined text-sm">
-            {progress?.listenedThrough ? 'military_tech' : 'lock'}
-          </span>
-          闯关
-        </Link>
-      </header>
-
-      {/* 播放器（sticky：移动端滚动时保持可见） */}
-      <div className="sticky top-0 z-20 -mx-3 bg-background/95 px-3 pb-2 pt-1 backdrop-blur md:static md:mx-0 md:bg-transparent md:px-0 md:backdrop-blur-none">
-        <Player
-          material={material}
-          cues={cues}
-          initialPositionMs={initialPositionMs}
-          /* 深链来源标记：?t= 定位只钳尾不贴尾回落（目标可以是末句） */
-          deepLinkSeek={fromDeepLink}
-        />
-      </div>
-
-      {/* 字幕未就绪：处理进度面板 */}
-      {material.subtitleStatus !== 'ready' ? (
-        <ProcessingPanel
-          status={material.subtitleStatus}
-          job={activeJob ?? null}
-          failedJob={jobs.data?.jobs.find((j) => j.status === 'failed') ?? null}
-          onRetry={() => void detail.refetch()}
-        />
-      ) : (
-        <>
-          {/* 标签条（sticky 于播放器下方；横向滚动容纳 5 个标签） */}
-          <nav className="deckle sticky top-[calc(env(safe-area-inset-top)+3.4rem)] z-10 -mx-3 mb-2 flex overflow-x-auto border-b bg-background/95 px-3 backdrop-blur md:static md:mx-0 md:px-0">
-            {(
-              [
-                ['current', '当前句'],
-                ['bilingual', '双语精读'],
-                ['dictation', '听写'],
-                ['shadowing', '跟读'],
-                ['quiz', '测验'],
-              ] as Array<[TabKey, string]>
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                onClick={() => setTab(key)}
-                className={`relative shrink-0 px-4 py-2.5 text-sm transition-colors ${
-                  tab === key ? 'font-medium text-primary' : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {label}
-                {/* 活动下划线：朱砂 */}
-                {tab === key && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-primary" />}
-              </button>
-            ))}
+    /* 页面容器：与首页/藏经阁同款 bg-surface 冷灰页底；移动 px-5，桌面 px-10 */
+    <div className="w-full bg-surface px-5 py-6 md:px-10 md:py-10 md:pb-16">
+      <div className="mx-auto w-full max-w-6xl">
+        {/* ===== 卷首抬头卡：面包屑 + 深朱竖条衬线题名 + 韵数徽记 + 闯关（与首页同构） ===== */}
+        <section className="mb-5 rounded-[8px] bg-surface-container-low p-4 shadow-sm md:p-6">
+          {/* 面包屑：藏经阁（/library）→ 所属卷（/collection/[id]）→ 材料名 */}
+          <nav
+            aria-label="所在位置"
+            className="mb-3 flex items-center gap-2 text-label-md text-on-surface-variant md:mb-4"
+          >
+            <Link
+              href="/library"
+              className="flex shrink-0 items-center gap-1 transition-colors hover:text-shell-seal"
+            >
+              <span className="material-symbols-outlined text-base">shelves</span>
+              <span>藏经阁</span>
+            </Link>
+            <span aria-hidden className="text-outline/50">/</span>
+            <Link
+              href={`/collection/${material.collectionId}`}
+              className="shrink-0 truncate text-title-sm tracking-wide text-on-surface transition-colors hover:text-shell-seal"
+            >
+              {collectionName}
+            </Link>
+            <span aria-hidden className="text-outline/50">/</span>
+            <span className="min-w-0 truncate text-title-sm tracking-wide text-on-surface">
+              {material.title}
+            </span>
           </nav>
+          {/* 题名行：深朱竖条 + 衬线大标（两行截断防长题名顶飞布局）+ 闯关入口 */}
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <span aria-hidden className="inline-block h-7 w-2.5 shrink-0 rounded-sm bg-shell-seal md:h-8" />
+              <h1
+                className="line-clamp-2 font-serif text-headline-sm font-normal tracking-tight text-on-surface md:text-headline-md"
+                title={material.title}
+              >
+                {material.title}
+              </h1>
+            </div>
+            {/* 闯关（需求 17：听过一遍解锁）——解锁深朱实底 / 未解锁灰底压印 */}
+            <Link
+              href={`/material/${material.id}/challenge`}
+              className={`flex shrink-0 items-center gap-1.5 rounded-sm px-3 py-1.5 text-label-md transition-colors ${
+                progress?.listenedThrough
+                  ? 'bg-shell-seal text-on-shell-seal shadow-sm hover:bg-primary'
+                  : 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high'
+              }`}
+            >
+              <span aria-hidden className="material-symbols-outlined text-base">
+                {progress?.listenedThrough ? 'military_tech' : 'lock'}
+              </span>
+              闯关
+            </Link>
+          </div>
+          {/* 韵数徽记行：来源·时长 / 章回句数 / 去重词藏 / 上次研习 */}
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-body-sm text-on-surface-variant">
+            <MetaChip icon={src.icon} label="来源" value={`${src.label}${material.mediaDurationMs != null ? ` · ${fmtMs(material.mediaDurationMs)}` : ''}`} />
+            <MetaChip icon="format_quote" label="章回句数" value={`${material.sentenceCount ?? '—'} 句`} />
+            <MetaChip icon="translate" label="去重词藏" value={`${material.uniqueWordCount ?? '—'} 词`} tone="text-shell-bamboo" />
+            <MetaChip icon="bookmarks" label="上次研习" value={study.value} tone={study.tone} />
+          </div>
+        </section>
 
-          {/* 标签内容 */}
+        {/* ===== 粘滞块：<md 播放器 + 页签条同一容器吸在壳层移动顶栏（h-16）下沿——
+            两件一体，页签永不被播放器盖住，视频高度可变也无需二段偏移；
+            ≥md 随文流（与改前一致不吸顶） ===== */}
+        <div className="sticky top-[calc(env(safe-area-inset-top)+4rem)] z-20 -mx-5 bg-surface px-5 pb-2 pt-1 shadow-shell md:static md:z-auto md:mx-0 md:bg-transparent md:p-0 md:shadow-none">
+          {/* 播放器（吸顶由本块承担，Player 自身不定位） */}
+          <Player
+            material={material}
+            cues={cues}
+            initialPositionMs={initialPositionMs}
+            /* 深链来源标记：?t= 定位只钳尾不贴尾回落（目标可以是末句） */
+            deepLinkSeek={fromDeepLink}
+          />
+
+          {/* 页签条：压印槽 + 活动态白底染深朱（导入页签同款）；横向滚动容纳 5 个页签 */}
+          {material.subtitleStatus === 'ready' && (
+            <nav
+              aria-label="研习模式"
+              className="mt-2 flex gap-1 overflow-x-auto rounded-[8px] bg-surface-container-low p-1 text-label-md text-on-surface-variant"
+            >
+              {(
+                [
+                  ['current', '当前句'],
+                  ['bilingual', '双语精读'],
+                  ['dictation', '听写'],
+                  ['shadowing', '跟读'],
+                  ['quiz', '测验'],
+                ] as Array<[TabKey, string]>
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setTab(key)}
+                  aria-pressed={tab === key}
+                  className={`shrink-0 whitespace-nowrap rounded-sm px-3 py-2 transition-colors ${
+                    tab === key
+                      ? 'bg-surface-container-lowest font-semibold text-shell-seal shadow-sm'
+                      : 'hover:text-on-surface'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </nav>
+          )}
+        </div>
+
+        {/* 字幕未就绪：处理进度面板；就绪：页签内容 */}
+        {material.subtitleStatus !== 'ready' ? (
+          <ProcessingPanel
+            status={material.subtitleStatus}
+            job={activeJob ?? null}
+            failedJob={jobs.data?.jobs.find((j) => j.status === 'failed') ?? null}
+            onRetry={() => void detail.refetch()}
+          />
+        ) : (
           <div className="min-h-50dvh">
             {tab === 'current' && <CurrentSentenceTab cue={activeCue} index={displayIdx} materialId={materialId} />}
             {tab === 'bilingual' && <BilingualTab cues={cues} material={material} />}
@@ -272,9 +362,40 @@ export default function MaterialPage({
             {tab === 'shadowing' && <ShadowingTab cues={cues} />}
             {tab === 'quiz' && <QuizTab materialId={materialId} />}
           </div>
-        </>
-      )}
+        )}
+      </div>
     </div>
+  );
+}
+
+/**
+ * 韵数徽记 chip（抬头卡用，首页「在卷材料/卷册总长」同款结构单源）：
+ * 压印底 + 图标 + 标签 + 加粗值
+ * @param props.icon 图标名（Material Symbols ligature）
+ * @param props.label 标签文案（含冒号）
+ * @param props.value 值文案
+ * @param props.tone 值色调类（默认浓墨；竹青/深朱由调用处指定）
+ */
+function MetaChip({
+  icon,
+  label,
+  value,
+  tone = 'text-on-surface',
+}: {
+  icon: string;
+  label: string;
+  value: string;
+  tone?: string;
+}) {
+  return (
+    <span className="flex items-center gap-1.5 rounded-sm bg-surface-container px-2 py-1">
+      <span aria-hidden className="material-symbols-outlined text-[18px] text-outline">
+        {icon}
+      </span>
+      <span>
+        {label}：<strong className={`text-title-sm ${tone}`}>{value}</strong>
+      </span>
+    </span>
   );
 }
 
@@ -294,15 +415,15 @@ function ProcessingPanel({
 }) {
   if (status === 'failed' || failedJob) {
     return (
-      <div className="deckle mt-6 rounded-md border border-destructive/40 bg-destructive/5 p-6 text-center">
-        <p className="font-serif text-base">字幕处理失败</p>
-        <p className="mt-2 break-all text-xs text-muted-foreground">{failedJob?.error ?? '未知错误'}</p>
+      <div className="mt-6 rounded-[8px] border border-destructive/40 bg-destructive/5 p-6 text-center">
+        <p className="font-serif text-lg text-on-surface">字幕处理失败</p>
+        <p className="mt-2 break-all text-body-sm text-on-surface-variant">{failedJob?.error ?? '未知错误'}</p>
         {/* 重试 = 触发一次 jobs 轮询（惰性恢复会重挂未终态任务）；失败态则走重新 STT */}
         <button
           onClick={() => {
             onRetry();
           }}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground"
+          className="mt-4 rounded-sm bg-shell-seal px-4 py-2 text-label-md text-on-shell-seal shadow-sm transition-colors hover:bg-primary"
         >
           刷新状态
         </button>
@@ -310,18 +431,18 @@ function ProcessingPanel({
     );
   }
   return (
-    <div className="deckle mt-6 rounded-md border bg-card p-6">
-      <div className="flex justify-between text-sm">
-        <span>{job?.message ?? '字幕生成排队中…'}</span>
+    <div className="mt-6 rounded-[8px] bg-surface-container-lowest p-6 shadow-sm">
+      <div className="flex items-center justify-between text-label-md text-ochre">
+        <span className="truncate">{job?.message ?? '字幕生成排队中…'}</span>
         <span className="tabular-nums">{Math.round((job?.progress ?? 0) * 100)}%</span>
       </div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-border">
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-container-highest">
         <div
-          className="h-full bg-primary transition-all duration-500"
+          className="h-full rounded-full bg-primary transition-all duration-500"
           style={{ width: `${Math.max(3, (job?.progress ?? 0) * 100)}%` }}
         />
       </div>
-      <p className="mt-3 text-xs text-muted-foreground">
+      <p className="mt-3 text-body-sm text-on-surface-variant">
         转写与翻译在本地引擎进行，长音频可能需要几分钟；可离开此页，任务会继续。
       </p>
     </div>

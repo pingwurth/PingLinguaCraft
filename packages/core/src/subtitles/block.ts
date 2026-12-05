@@ -29,8 +29,16 @@ export function parseGeneric(
   const errors: string[] = [];
   const cues: Cue[] = [];
 
-  // 去 BOM、统一换行
-  let normalized = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+  // 去 BOM、统一换行；归一化乱码标点与剥离零宽字符（部分字幕站导出时做了坏
+  // 字符替换：‚ U+201A 冒充逗号、． U+FF0E 冒充句号、˳ U+02F3 冒充中文句号，
+  // 均无合法用途，原样入库会污染点词展示与听写比对；ZWNJ/ZWSP/正文中 FEFF
+  // 不可见纯属脏数据。U+200D ZWJ 不剥——它是 emoji 组合的合法连接符）
+  let normalized = text
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u200B\u200C\uFEFF]/g, '')
+    .replace(/‚/g, ',')
+    .replace(/．/g, '.')
+    .replace(/˳/g, '。');
 
   if (opts.expectHeader) {
     if (!/^WEBVTT/.test(normalized)) {

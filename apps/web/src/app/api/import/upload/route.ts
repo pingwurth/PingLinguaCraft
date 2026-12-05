@@ -44,6 +44,8 @@ export async function POST(request: Request) {
   const translateProfileId = form.get('translateProfileId')
     ? Number(form.get('translateProfileId'))
     : undefined;
+  // 翻译开关（导入向导临时选择；未传视为开，兼容旧调用方）
+  const translateEnabled = form.get('translateEnabled') !== '0';
 
   if (!file || !Number.isInteger(collectionId) || collectionId <= 0) {
     return NextResponse.json({ error: '缺少 file 或 collectionId' }, { status: 400 });
@@ -120,7 +122,7 @@ export async function POST(request: Request) {
   const jobId = createJob({
     type: 'import',
     materialId,
-    payload: { kind: 'upload', mediaPath: mediaAbs, subtitleText, sttProfileId, translateProfileId },
+    payload: { kind: 'upload', mediaPath: mediaAbs, subtitleText, sttProfileId, translateProfileId, translateEnabled },
   });
   startPipeline(jobId);
   return NextResponse.json({ materialId, jobId }, { status: 202 });

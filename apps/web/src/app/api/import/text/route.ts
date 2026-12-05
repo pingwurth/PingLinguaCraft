@@ -22,6 +22,7 @@ export async function POST(request: Request) {
     title?: string;
     ttsProfileId?: number;
     translateProfileId?: number;
+    translateEnabled?: boolean;
   }>(request);
   if (body === null) return NextResponse.json({ error: '请求体非法' }, { status: 400 });
   const text = body.text?.trim();
@@ -75,6 +76,7 @@ export async function POST(request: Request) {
       kind: 'text',
       ttsProfileId: body.ttsProfileId,
       translateProfileId: body.translateProfileId,
+      translateEnabled: body.translateEnabled,
     },
   });
   startPipeline(jobId);

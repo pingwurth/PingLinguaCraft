@@ -32,6 +32,7 @@ import { firstGlyph, fmtDuration, fmtMs, fmtRelative, progressTone } from '@/lib
 import { HOME_QUERY_KEY } from '@/features/home/query-keys';
 import type { HomeCollection, HomeData, HomeResumePoint } from '@/features/home/types';
 import { MATERIAL_PAGE_MAX } from '@/lib/limits';
+import { INPUT_CLS } from '@/lib/ui-classes';
 
 /** 研习状态档位（材料粒度）：研习中（0<p<100）/ 已完卷（≥100）/ 待启卷（0） */
 type StudyState = 'studying' | 'done' | 'fresh';
@@ -396,7 +397,7 @@ export default function HomePage() {
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="检索卷内材料标题…"
                 aria-label="卷内材料检索"
-                className="w-full rounded-sm bg-surface-container-low py-2 pl-9 pr-3 text-body-sm text-on-surface placeholder:text-outline focus:bg-surface-container focus:outline-none focus:ring-1 focus:ring-shell-seal"
+                className={`w-full py-2 pl-9 pr-3 text-body-sm ${INPUT_CLS}`}
               />
             </div>
             {/* 研习状态药丸：活动态白底染深朱（计数角标随全量材料实时变化） */}

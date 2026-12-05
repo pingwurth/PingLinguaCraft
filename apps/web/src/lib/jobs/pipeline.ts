@@ -518,6 +518,9 @@ interface ImportPayload {
   sttProfileId?: number;
   translateProfileId?: number;
   ttsProfileId?: number;
+  /** 是否自动翻译（导入向导翻译开关；false=本次导入不译，可工坊补译。
+   *  缺省视为开——引擎重启后恢复的旧任务 payload 无此字段，保持自动翻译行为） */
+  translateEnabled?: boolean;
 }
 
 /**
@@ -677,8 +680,12 @@ async function importPipeline(jobId: string, materialId: number, payload: Import
     await probeMaterial(mediaAbs, materialId);
   }
 
-  // —— 翻译 + 统计收尾 ——
-  await translateMaterial(jobId, materialId, payload.translateProfileId, true, [0.8, 0.98]);
+  // —— 翻译 + 统计收尾（开关关闭时直通进度段并提示可后补；缺省=开保持旧行为）——
+  if (payload.translateEnabled === false) {
+    updateJob(jobId, { progress: 0.98, message: '按导入设置跳过翻译（可在工坊补译）' });
+  } else {
+    await translateMaterial(jobId, materialId, payload.translateProfileId, true, [0.8, 0.98]);
+  }
   await finalizeMaterial(jobId, materialId, mediaAbs);
 }
 

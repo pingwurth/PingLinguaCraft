@@ -22,6 +22,7 @@ export async function POST(request: Request) {
     wantVideo?: boolean;
     sttProfileId?: number;
     translateProfileId?: number;
+    translateEnabled?: boolean;
   }>(request);
   if (body === null) return NextResponse.json({ error: '请求体非法' }, { status: 400 });
   const url = body.url?.trim();
@@ -62,6 +63,7 @@ export async function POST(request: Request) {
       wantVideo: body.wantVideo ?? true,
       sttProfileId: body.sttProfileId,
       translateProfileId: body.translateProfileId,
+      translateEnabled: body.translateEnabled,
     },
   });
   startPipeline(jobId);

@@ -15,6 +15,37 @@ class DownloadError(RuntimeError):
     """链接下载失败（站点限制/格式缺失/yt-dlp 异常）"""
 
 
+def _remux_faststart(media_path: str) -> str:
+    """mp4 容器净化：ffmpeg -c copy 重封为标准单 mdat + faststart。
+
+    为什么必须：部分站点的 mp4 是分段直接拼接产物（数千顶层 mdat、
+    无 moof），yt-dlp 原样落盘且不触发合并分支——浏览器 demuxer 无法
+    流式解析，会下完整个文件仍解不出 duration/首帧（实测 760MB 黑屏
+    40 秒、play() 永久 pending）。remux 不改编码与时间轴，cues/peaks
+    均不受影响。
+    Returns:
+        净化后的文件路径；ffmpeg 缺失或 remux 失败时原样返回（降级不阻断）
+    """
+    import subprocess  # noqa: PLC0415
+
+    if not media_path.endswith(".mp4"):
+        return media_path
+    tmp = media_path + ".remux.mp4"
+    try:
+        r = subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-i", media_path,
+             "-c", "copy", "-movflags", "+faststart", tmp],
+            capture_output=True, text=True, timeout=1800,
+        )
+        if r.returncode != 0 or not Path(tmp).stat().st_size:
+            raise RuntimeError(r.stderr.strip()[:500] or "remux 无输出")
+        Path(tmp).replace(media_path)
+        return media_path
+    except Exception:  # noqa: BLE001 —— 净化失败降级：保留原文件继续流程
+        Path(tmp).unlink(missing_ok=True)
+        return media_path
+
+
 def download(
     url: str,
     out_dir: str,
@@ -87,6 +118,9 @@ def download(
             break
     if media_path is None:
         raise DownloadError("下载完成但未找到媒体文件（站点可能仅提供不支持的格式）")
+
+    # mp4 产物无条件净化（见 _remux_faststart 注释；失败降级不阻断导入）
+    media_path = _remux_faststart(media_path)
 
     # 定位字幕文件（en 开头，vtt/srt；排除 info.json）
     subtitle_path = None

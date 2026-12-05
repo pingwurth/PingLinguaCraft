@@ -118,29 +118,29 @@ export function ShadowingTab({ cues }: { cues: CueDTO[] }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index]);
 
-  if (!cue) return <div className="py-16 text-center text-sm text-muted-foreground">暂无句段</div>;
+  if (!cue) return <div className="py-16 text-center text-body-sm text-on-surface-variant">暂无句段</div>;
 
   return (
     /* 跟读容器：原文卡 + 三步操作 + 历史列表 */
     <div className="flex flex-col gap-4 py-4">
       {/* 原文卡（对照朗读，中文可先藏） */}
-      <div className="deckle rounded-md border bg-card p-4">
+      <div className="rounded-[8px] bg-surface-container-lowest p-4 shadow-sm">
         <p className="font-serif text-lg leading-relaxed">{cue.textEn}</p>
-        {cue.textZh && <p className="mt-1 text-sm text-muted-foreground">{cue.textZh}</p>}
+        {cue.textZh && <p className="mt-1 text-body-sm text-on-surface-variant">{cue.textZh}</p>}
       </div>
 
       {/* 句导航 */}
       <div className="flex items-center gap-2 text-sm">
-        <button onClick={() => setIndex(Math.max(0, index - 1))} disabled={index === 0} className="deckle rounded-md border px-3 py-1.5 disabled:opacity-40">
+        <button onClick={() => setIndex(Math.max(0, index - 1))} disabled={index === 0} className="rounded-sm bg-surface-container px-3 py-1.5 text-label-md text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40">
           ‹ 上一句
         </button>
-        <span className="text-xs text-ochre">
+        <span className="text-label-md text-outline">
           第 {index + 1}/{cues.length} 句
         </span>
         <button
           onClick={() => setIndex(Math.min(cues.length - 1, index + 1))}
           disabled={index >= cues.length - 1}
-          className="deckle ml-auto rounded-md border px-3 py-1.5 disabled:opacity-40"
+          className="ml-auto rounded-sm bg-surface-container px-3 py-1.5 text-label-md text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40"
         >
           下一句 ›
         </button>
@@ -150,9 +150,9 @@ export function ShadowingTab({ cues }: { cues: CueDTO[] }) {
       <div className="grid grid-cols-3 gap-2">
         <button
           onClick={() => playSentenceOnce(cue.startMs, cue.endMs)}
-          className="deckle flex flex-col items-center gap-1 rounded-md border bg-card py-4 text-sm"
+          className="flex flex-col items-center gap-1 rounded-[8px] bg-surface-container-lowest py-4 text-body-sm text-on-surface shadow-sm transition-shadow hover:shadow-md"
         >
-          <span className="material-symbols-outlined text-2xl text-primary">volume_up</span>
+          <span className="material-symbols-outlined text-2xl text-shell-seal">volume_up</span>
           听原文
         </button>
         <button
@@ -165,8 +165,8 @@ export function ShadowingTab({ cues }: { cues: CueDTO[] }) {
               void recorder.start();
             }
           }}
-          className={`flex flex-col items-center gap-1 rounded-md py-4 text-sm text-primary-foreground ${
-            recorder.state === 'recording' ? 'bg-destructive' : 'bg-primary'
+          className={`flex flex-col items-center gap-1 rounded-[8px] py-4 text-body-sm shadow-sm transition-colors ${
+            recorder.state === 'recording' ? 'bg-destructive text-destructive-foreground' : 'bg-shell-seal text-on-shell-seal'
           }`}
         >
           <span className="material-symbols-outlined text-2xl">
@@ -180,7 +180,7 @@ export function ShadowingTab({ cues }: { cues: CueDTO[] }) {
             else if (list.data?.recordings[0]) playRecording(list.data.recordings[0].id);
           }}
           disabled={!lastBlobUrl && !list.data?.recordings.length}
-          className="deckle flex flex-col items-center gap-1 rounded-md border bg-card py-4 text-sm disabled:opacity-40"
+          className="flex flex-col items-center gap-1 rounded-[8px] bg-surface-container-lowest py-4 text-body-sm text-on-surface shadow-sm transition-shadow hover:shadow-md disabled:opacity-40"
         >
           <span className="material-symbols-outlined text-2xl text-secondary">play_circle</span>
           听录音
@@ -189,27 +189,27 @@ export function ShadowingTab({ cues }: { cues: CueDTO[] }) {
 
       {/* 录音器错误（权限/HTTPS） */}
       {recorder.error && (
-        <p className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">{recorder.error}</p>
+        <p className="rounded-sm border border-destructive/40 bg-destructive/5 p-3 text-body-sm text-destructive">{recorder.error}</p>
       )}
       {upload.isError && (
-        <p className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
+        <p className="rounded-sm border border-destructive/40 bg-destructive/5 p-3 text-body-sm text-destructive">
           录音上传失败：{(upload.error as Error).message}
         </p>
       )}
 
       {/* 历史录音 */}
       <section>
-        <h3 className="mb-2 text-xs font-medium text-ochre">历史跟读（{list.data?.recordings.length ?? 0}）</h3>
+        <h3 className="mb-2 text-label-sm text-outline">历史跟读（{list.data?.recordings.length ?? 0}）</h3>
         {(list.data?.recordings ?? []).length === 0 ? (
-          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">还没有本句的跟读录音</p>
+          <p className="rounded-sm border border-dashed border-outline-variant/60 p-3 text-body-sm text-on-surface-variant">还没有本句的跟读录音</p>
         ) : (
           <div className="flex flex-col gap-1.5">
             {(list.data?.recordings ?? []).map((r) => (
-              <div key={r.id} className="deckle flex items-center gap-3 rounded-md border bg-card px-3 py-2 text-xs">
-                <span className="text-muted-foreground">
+              <div key={r.id} className="flex items-center gap-3 rounded-[8px] bg-surface-container-lowest px-3 py-2 text-body-sm shadow-sm">
+                <span className="text-on-surface-variant">
                   {new Date(r.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
                 </span>
-                <span className="text-ochre">{r.durationMs ? `${(r.durationMs / 1000).toFixed(1)}s` : '—'}</span>
+                <span className="text-outline">{r.durationMs ? `${(r.durationMs / 1000).toFixed(1)}s` : '—'}</span>
                 <button onClick={() => playRecording(r.id)} className="ml-auto flex items-center gap-1 text-secondary">
                   <span className="material-symbols-outlined text-base">play_arrow</span>
                   播放
@@ -217,7 +217,7 @@ export function ShadowingTab({ cues }: { cues: CueDTO[] }) {
                 <button
                   onClick={() => remove.mutate(r.id)}
                   aria-label="删除录音"
-                  className="text-muted-foreground hover:text-destructive"
+                  className="text-on-surface-variant transition-colors hover:text-destructive"
                 >
                   <span className="material-symbols-outlined text-base">delete</span>
                 </button>
@@ -227,7 +227,7 @@ export function ShadowingTab({ cues }: { cues: CueDTO[] }) {
         )}
       </section>
 
-      <p className="text-[11px] leading-relaxed text-muted-foreground">
+      <p className="text-label-sm leading-relaxed text-on-surface-variant">
         跟读评分（发音对齐打分）将在 M3 里程碑随闯关模式一起交付。
       </p>
     </div>

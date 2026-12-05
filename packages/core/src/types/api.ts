@@ -7,7 +7,7 @@
  * 注意：仅为类型（零运行时代码），字段语义见对应 API 路由。
  */
 
-import type { AICapability, JobStatus, MaterialSourceType, SubtitleStatus, WordTiming } from './primitives';
+import type { AICapability, JobStatus, MaterialSourceType, SubtitleStatus } from './primitives';
 import type { WordDiffItem } from '../nlp/diff';
 
 /** 材料集（列表形态） */
@@ -67,7 +67,8 @@ export interface MaterialDetail {
   peaksPath: string | null;
 }
 
-/** 句段（前端形态，words 已解析） */
+/** 句段（前端形态；词级时间戳 wordsJson 不出网——全仓客户端零消费，
+ *  需要（如卡拉OK高亮）时由 API 加 ?fields=words 或单句接口提供） */
 export interface CueDTO {
   id: number;
   materialId: number;
@@ -76,9 +77,7 @@ export interface CueDTO {
   endMs: number;
   textEn: string;
   textZh: string | null;
-  translationProvider: string | null;
   sttConfidence: number | null;
-  words: Array<WordTiming> | null;
   isEdited: boolean;
   noteMd: string | null;
 }
