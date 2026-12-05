@@ -22,6 +22,7 @@ import { api, type Collection, type JobDTO, type MaterialListItem } from '@/lib/
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { SOURCE_META } from '@/lib/material-meta';
 import { fmtMs } from '@/lib/format';
+import { isJobActive } from '@/features/reading/useMaterialActions';
 import { MATERIAL_PAGE_DEFAULT } from '@/lib/limits';
 import { HOME_QUERY_KEY } from '@/features/home/query-keys';
 
@@ -300,7 +301,7 @@ function MaterialCard({ material, onMove }: { material: MaterialListItem; onMove
     enabled: material.subtitleStatus === 'processing',
     refetchInterval: 2000,
   });
-  const job = jobs.data?.jobs.find((j) => j.status === 'queued' || j.status === 'running');
+  const job = jobs.data?.jobs.find(isJobActive);
   const meta = SOURCE_META[material.sourceType] ?? SOURCE_META.audio!;
   /* 处理中禁移：进行中任务以绝对路径写产物，迁移会散落旧路径（服务端 409 同口径） */
   const processing = material.subtitleStatus === 'processing';

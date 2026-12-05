@@ -30,6 +30,7 @@ import {
   subtitleExportUrl,
   type MaterialActions,
 } from './useMaterialActions';
+import { JobProgressBar } from './JobProgressBar';
 
 /** 手风琴段标识 */
 type AccKey = 'export' | 'import' | 'redo';
@@ -261,18 +262,10 @@ export function MoreSheet({
         </div>
         {/* 任务进度条：整卷重译 / 重 STT 进行中（busy 时导入与重制同时置灰） */}
         {runningJob && (
-          <div className="mx-[18px] mb-2.5 shrink-0 rounded-sm bg-surface-container-low px-2.5 py-2">
-            <div className="flex items-center justify-between text-label-md text-ochre">
-              <span className="truncate">{runningJob.message ?? runningJob.type}</span>
-              <span className="font-semibold tabular-nums">{Math.round(runningJob.progress * 100)}%</span>
-            </div>
-            <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-surface-container-highest">
-              <div
-                className="h-full rounded-full bg-primary transition-all duration-500"
-                style={{ width: `${Math.max(3, runningJob.progress * 100)}%` }}
-              />
-            </div>
-          </div>
+          <JobProgressBar
+            job={runningJob}
+            className="mx-[18px] mb-2.5 shrink-0 rounded-sm bg-surface-container-low px-2.5 py-2"
+          />
         )}
         {/* 手风琴内容区：超高时面板内滚动；底部留安全区（刘海/手势条） */}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px] pb-safe">
@@ -468,7 +461,8 @@ export function MoreSheet({
                     <button
                       type="button"
                       onClick={onConfirmRedo}
-                      className="shrink-0 rounded-sm bg-destructive px-2.5 py-1.5 text-label-md font-medium text-destructive-foreground shadow-sm transition-colors hover:bg-primary-hover"
+                      disabled={busy}
+                      className="shrink-0 rounded-sm bg-destructive px-2.5 py-1.5 text-label-md font-medium text-destructive-foreground shadow-sm transition-colors hover:bg-primary-hover disabled:opacity-40"
                     >
                       确认
                     </button>

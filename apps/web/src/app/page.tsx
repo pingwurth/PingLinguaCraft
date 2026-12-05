@@ -28,6 +28,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { parseCollectionCover } from '@pinglc/core';
 import { api, type JobDTO, type MaterialListItem } from '@/lib/api';
 import { SOURCE_META, subtitleStatusMeta } from '@/lib/material-meta';
+import { isJobActive } from '@/features/reading/useMaterialActions';
 import { firstGlyph, fmtDuration, fmtMs, fmtRelative, progressTone } from '@/lib/format';
 import { HOME_QUERY_KEY } from '@/features/home/query-keys';
 import type { HomeCollection, HomeData, HomeResumePoint } from '@/features/home/types';
@@ -581,7 +582,7 @@ function FocusMaterialRow({
     enabled: m.subtitleStatus === 'processing',
     refetchInterval: 2000,
   });
-  const job = jobs.data?.jobs.find((j) => j.status === 'queued' || j.status === 'running');
+  const job = jobs.data?.jobs.find(isJobActive);
   /* 展示元单源：来源类型 + 校订状态 + 研习状态 */
   const src = SOURCE_META[m.sourceType] ?? SOURCE_META.audio!;
   const st = subtitleStatusMeta(m.subtitleStatus);

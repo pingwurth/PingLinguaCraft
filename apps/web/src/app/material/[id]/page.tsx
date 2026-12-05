@@ -14,14 +14,18 @@
  */
 
 import Link from 'next/link';
-import { use, useEffect, useRef, useState } from 'react';
+import { use, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { findCueIndex } from '@pinglc/core';
 import { Player } from '@/features/player/Player';
 import { CurrentSentenceTab } from '@/features/reading/CurrentSentenceTab';
 import { BilingualTab } from '@/features/reading/BilingualTab';
 import { MoreSheet } from '@/features/reading/MoreSheet';
-import { isJobActive, useMaterialActions } from '@/features/reading/useMaterialActions';
+import {
+  isJobActive,
+  MATERIAL_MORE_EVENT,
+  useMaterialActions,
+} from '@/features/reading/useMaterialActions';
 import { DictationTab } from '@/features/practice/DictationTab';
 import { ShadowingTab } from '@/features/practice/ShadowingTab';
 import { QuizTab } from '@/features/practice/QuizTab';
@@ -101,13 +105,9 @@ export default function MaterialPage({
   // 粘滞显示句下标（当前句 tab 用，渲染期派生见下方 displayIdx）
   const [stickyIdx, setStickyIdx] = useState(-1);
   const [lastMaterialId, setLastMaterialId] = useState(materialId);
-  /* 卷内工坊抽屉开合（顶栏 ⋮ 派发 pinglc:material-more，壳层只广播意图） */
+  /* 卷内工坊抽屉开合状态（监听在下方 detail 就绪后挂——骨架期误翻转会在
+     详情到达瞬间凭空弹出抽屉） */
   const [moreOpen, setMoreOpen] = useState(false);
-  useEffect(() => {
-    const onMore = () => setMoreOpen((v) => !v);
-    window.addEventListener('pinglc:material-more', onMore);
-    return () => window.removeEventListener('pinglc:material-more', onMore);
-  }, []);
   /* 跟播开关状态上提页面层：原在 BilingualTab 局部，切页签重挂即丢；
      抽屉与桌面工具条共用同一份，换材随下方 lastMaterialId 分支复位 */
   const [follow, setFollow] = useState(true);
@@ -118,6 +118,17 @@ export default function MaterialPage({
     queryFn: () =>
       api<{ material: MaterialDetail; progress: ProgressDTO | null }>(`/api/materials/${materialId}`),
   });
+
+  /* 顶栏 ⋮ 开合卷内工坊抽屉（壳层只广播 MATERIAL_MORE_EVENT 意图，常量单源）。
+     仅详情就绪时响应；错误态（材料不存在）下 ⋮ 无动作是已知限制——该页本身
+     已无任何可用卷操作 */
+  const detailReady = detail.isSuccess;
+  useEffect(() => {
+    if (!detailReady) return;
+    const onMore = () => setMoreOpen((v) => !v);
+    window.addEventListener(MATERIAL_MORE_EVENT, onMore);
+    return () => window.removeEventListener(MATERIAL_MORE_EVENT, onMore);
+  }, [detailReady]);
 
   /* 所属卷名（抬头卡面包屑用）：与壳层 AppShell 同 key 同 staleTime——共用
      ['home'] 缓存 observer，零额外请求；缓存未到/失败时回落「材料集」占位 */
@@ -154,30 +165,17 @@ export default function MaterialPage({
     refetchInterval: () => (detail.data?.material.subtitleStatus === 'processing' ? 1500 : false),
   });
   /* 卷级动作单源（移动端抽屉与桌面工具条共用）：活跃任务/导入/整卷重译/重 STT。
-     不放开本页 jobs 查询的 enabled 闸门——本页还有「见失败任务即刷详情」的
-     effect，而失败任务行永不清理且 detail 每渲染换新引用，闸门一开任何有过
-     失败任务的材料会在每次切句时重拉详情 */
+     本页 jobs 查询只在 processing 轮询、就绪态由 hook 轮询（同 key 互补共享缓存）；
+     任务「有 → 无」跃迁的刷新由 hook 单源负责，页面不再重复装一份 */
   const actions = useMaterialActions(materialId, detail.data?.material.subtitleStatus === 'processing');
-  // 活跃任务「有 → 无」跃迁 = 到终态：succeeded 不在 /api/jobs?materialId= 的
-  // 过滤结果里（只回 queued/running/failed），成功路径只能靠跃迁检测触发详情
-  // 刷新（旧逻辑等 succeeded 出现，永远等不到，页面冻结全靠窗口聚焦意外 refetch）
-  const hasActiveJob = jobs.data?.jobs.some(isJobActive) ?? false;
-  const hadActiveJobRef = useRef(false);
-  useEffect(() => {
-    if (hadActiveJobRef.current && !hasActiveJob && jobs.isSuccess) {
-      void detail.refetch();
-      // cues 无 enabled 门后，processing 期间缓存的是空数组——任务到终态
-      // 必须一并失效，字幕生成完才能自动出现
-      void qc.invalidateQueries({ queryKey: ['cues', materialId] });
-    }
-    hadActiveJobRef.current = hasActiveJob;
-  }, [hasActiveJob, jobs.isSuccess, detail, qc, materialId]);
-  // 失败任务仍在列表中（failed 不过滤）：直接可见，立即刷新详情展示失败态
+  // 失败任务仍在列表中（failed 不过滤）：直接可见，立即刷新详情展示失败态。
+  // 走 invalidateQueries 而非 detail.refetch（结果对象每渲染换新引用，挂进
+  // deps 会让有失败史的材料每次渲染都重拉详情——失败任务行永不清理）
   useEffect(() => {
     if (jobs.data?.jobs.some((j) => j.status === 'failed')) {
-      void detail.refetch();
+      void qc.invalidateQueries({ queryKey: ['material', materialId] });
     }
-  }, [jobs.data, detail]);
+  }, [jobs.data, qc, materialId]);
 
   if (detail.isLoading) {
     /* 骨架屏：与新页面同形状（抬头卡 + 播放器 + 页签轨 + 文案区），首帧

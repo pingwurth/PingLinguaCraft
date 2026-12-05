@@ -27,6 +27,7 @@ import { TopBar } from '@/components/shell/TopBar';
 import { MobileSearch } from '@/components/shell/MobileSearch';
 import { api } from '@/lib/api';
 import { HOME_QUERY_KEY } from '@/features/home/query-keys';
+import { MATERIAL_MORE_EVENT } from '@/features/reading/useMaterialActions';
 import type { HomeData } from '@/features/home/types';
 
 /**
@@ -253,7 +254,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   type="button"
                   aria-label="更多操作"
                   aria-haspopup="dialog"
-                  onClick={() => window.dispatchEvent(new CustomEvent('pinglc:material-more'))}
+                  onClick={() => window.dispatchEvent(new CustomEvent(MATERIAL_MORE_EVENT))}
                   className="flex size-11 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
                 >
                   <span className="material-symbols-outlined text-[22px]">more_vert</span>

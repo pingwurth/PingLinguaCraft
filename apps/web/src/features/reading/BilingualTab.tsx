@@ -25,6 +25,7 @@ import {
   subtitleExportUrl,
   type MaterialActions,
 } from './useMaterialActions';
+import { JobProgressBar } from './JobProgressBar';
 
 /**
  * 用户浏览让位窗口（毫秒）：字幕区内滚轮/触摸浏览期间跟播滚动暂停，
@@ -243,18 +244,10 @@ export function BilingualTab({
 
       {/* 活跃任务进度条（仅桌面：移动端由页面层粘滞块底缘的进度线承担） */}
       {actions.runningJob && (
-        <div className="mb-3 hidden rounded-[8px] bg-surface-container-lowest px-3 py-2 shadow-sm md:block">
-          <div className="flex items-center justify-between text-label-md text-ochre">
-            <span className="truncate">{actions.runningJob.message ?? actions.runningJob.type}</span>
-            <span className="tabular-nums">{Math.round(actions.runningJob.progress * 100)}%</span>
-          </div>
-          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-container-highest">
-            <div
-              className="h-full rounded-full bg-primary transition-all duration-500"
-              style={{ width: `${Math.max(3, actions.runningJob.progress * 100)}%` }}
-            />
-          </div>
-        </div>
+        <JobProgressBar
+          job={actions.runningJob}
+          className="mb-3 hidden rounded-[8px] bg-surface-container-lowest px-3 py-2 shadow-sm md:block"
+        />
       )}
 
       {/* 句列表：独立滚动容器（跟播只滚此区不动页面；overscroll-contain 防滚到头

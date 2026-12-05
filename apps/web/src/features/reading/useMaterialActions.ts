@@ -48,6 +48,9 @@ export const RETRANSLATE_WARNING = '整卷重译将清空全部现有译文并�
 /** hook 返回形态（调用方以 props 下发，避免各处重复组装） */
 export type MaterialActions = ReturnType<typeof useMaterialActions>;
 
+/** 顶栏 ⋮「更多操作」事件名（壳层派发 / 材料页监听——单源防两侧字符串漂移） */
+export const MATERIAL_MORE_EVENT = 'pinglc:material-more';
+
 /**
  * 卷级材料操作 hook
  * @param materialId 材料 id
@@ -65,7 +68,6 @@ export function useMaterialActions(materialId: number, processing: boolean) {
     refetchInterval: (q) => (q.state.data?.jobs.some(isJobActive) ? 1500 : false),
   });
   const runningJob = activeJobs.data?.jobs.find(isJobActive) ?? null;
-  const busy = processing || runningJob !== null;
 
   /** 句段与任务刷新（工坊编辑/导入/任务完成共用） */
   const refresh = () => {
@@ -98,6 +100,10 @@ export function useMaterialActions(materialId: number, processing: boolean) {
     onSuccess: refresh,
     onError: (err: Error) => alert(`卷级操作失败：${err.message}`),
   });
+
+  /* busy 含提交在途：点重译/重 STT 后到任务行落库、轮询带回 runningJob 之间
+     有一拍网络窗口，不并入则快速双击可建两个管线任务（接口无并发闸） */
+  const busy = processing || runningJob !== null || materialAction.isPending;
 
   /**
    * 导入字幕（整体替换；纯英文由服务端自动挂重译管线）
