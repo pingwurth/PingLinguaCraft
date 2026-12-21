@@ -278,7 +278,7 @@ export function StreamPlayer({ queue }: { queue: StreamQueueItem[] }) {
           </h1>
         </div>
         {/* 去精读：压印次按钮 */}
-        <Link href={`/material/${current.id}`} className={SECONDARY_BTN_SM}>
+        <Link href={`/material/${current.id}`} className={`${SECONDARY_BTN_SM} ml-auto shrink-0 whitespace-nowrap`}>
           <span aria-hidden className="material-symbols-outlined text-sm">menu_book</span>
           去精读
         </Link>

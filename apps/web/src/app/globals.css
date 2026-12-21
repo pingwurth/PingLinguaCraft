@@ -20,7 +20,10 @@
 /* ---------------------------------------------------------------------------
  * 语义 token（shadcn/ui 约定的 CSS 变量）
  * 命名与 shadcn 保持一致，未来用 shadcn CLI 添加组件时可直接复用；
- * 取值是「案头壳稿」冷灰色板对应阶的别名（全站单一色板，见文件头）
+ * 面 / 文字 / 边线类取值是「案头壳稿」冷灰色板对应阶的别名（全站单一色板，见文件头）。
+ * 例外（仅 shadcn 组件预留、业务界面不使用）：--primary / --primary-hover /
+ * --secondary 沿用旧朱砂 / 竹青印泥值——业务界面的主操作实底用下方 --shell-seal，
+ * 正向反馈用 --shell-bamboo；--primary-foreground / --secondary-foreground 目前无引用。
  * ------------------------------------------------------------------------- */
 :root {
   /* 页底：案头桌面底（= --surface） */
@@ -54,7 +57,7 @@
 
   /* 破坏性操作（删除等） */
   --destructive: #ba1a1a;
-  --destructive-foreground: #fbf9f5;
+  --destructive-foreground: #ffffff; /* 破坏性按钮上的白字（= --on-shell-seal；旧暖纸白已统一为纯白） */
 
   /* 输入框描边 = 高阶容器 */
   --input: #e8e8ea;

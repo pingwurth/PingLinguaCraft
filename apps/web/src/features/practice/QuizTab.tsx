@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { api } from '@/lib/api';
+import { quizTypeLabel } from '@/lib/quiz';
 import { INPUT_CLS, PRIMARY_BTN_SM } from '@/lib/ui-classes';
 
 /**
@@ -371,7 +372,7 @@ export function QuizTab({ materialId }: { materialId: number }) {
               {(wrong.data?.wrong ?? []).map((w) => (
                 <div key={w.id} className="rounded-sm bg-surface-container-low p-3 text-body-sm">
                   <p className="font-medium">
-                    <span className="mr-1 text-outline">[{w.type === 'choice' ? '选择' : w.type === 'cloze' ? '填空' : '问答'}]</span>
+                    <span className="mr-1 text-outline">[{quizTypeLabel(w.type)}]</span>
                     {w.question.type === 'choice' ? w.question.stem : w.question.type === 'cloze' ? w.question.sentence : w.question.question}
                   </p>
                   {w.userAnswer && w.userAnswer !== 'self-ok' && (

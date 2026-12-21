@@ -103,6 +103,12 @@ export function useMaterialActions(materialId: number, processing: boolean) {
   });
   /* 最近一次卷级任务的提交失败文案（null = 无失败）；随下一次提交 / dismissError 清空 */
   const error = materialAction.isError ? materialAction.error.message : null;
+  /* 换材即清卷级操作的失败态：同路由下换材不重挂组件，mutation 观察者的状态会
+     跨材料沿用——A 材料的失败提示不能挂到 B 材料的页头（reset 引用稳定，可入依赖） */
+  const resetAction = materialAction.reset;
+  useEffect(() => {
+    resetAction();
+  }, [materialId, resetAction]);
 
   /* busy 含提交在途：点重译/重 STT 后到任务行落库、轮询带回 runningJob 之间
      有一拍网络窗口，不并入则快速双击可建两个管线任务（接口无并发闸） */

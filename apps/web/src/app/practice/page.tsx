@@ -9,9 +9,10 @@
  */
 
 import Link from 'next/link';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { quizTypeLabel } from '@/lib/quiz';
 
 /** 材料行（演练入口用） */
 interface PracticeMaterial {
@@ -37,9 +38,8 @@ interface GlobalWrong {
  * @param props.icon     图标名（Material Symbols ligature）
  * @param props.title    标题
  * @param props.meta     元信息（注脚色）
- * @param props.trailing 标题右侧附加内容（可空）
  */
-function EntryRow({ href, icon, title, meta, trailing }: { href: string; icon: string; title: string; meta: string; trailing?: ReactNode }) {
+function EntryRow({ href, icon, title, meta }: { href: string; icon: string; title: string; meta: string }) {
   return (
     /* 行卡：白卡 + 悬浮加深投影（整行皆链接） */
     <Link
@@ -58,8 +58,6 @@ function EntryRow({ href, icon, title, meta, trailing }: { href: string; icon: s
         <span className="truncate text-title-sm text-on-surface">{title}</span>
         <span className="mt-0.5 text-body-sm text-outline">{meta}</span>
       </div>
-      {/* 附加内容（可空） */}
-      {trailing}
       {/* 进入箭头 */}
       <span aria-hidden className="material-symbols-outlined shrink-0 text-[22px] text-outline">
         chevron_right
@@ -244,7 +242,7 @@ export default function PracticePage() {
                       {/* 题干（题型标签 + 题面） */}
                       <p className="line-clamp-2 text-body-sm text-on-surface">
                         <span className="mr-1 text-outline">
-                          [{w.type === 'choice' ? '选择' : w.type === 'cloze' ? '填空' : '问答'}]
+                          [{quizTypeLabel(w.type)}]
                         </span>
                         {q.stem ?? q.sentence ?? q.question}
                       </p>

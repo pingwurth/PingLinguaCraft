@@ -102,6 +102,17 @@ ${material}
  * ------------------------------------------------------------------------- */
 
 /** 单题作答形态 */
+/** 题型中文标签（测验错题面板与演练场错题条目共用的单一出处） */
+const QUIZ_TYPE_LABEL: Record<QuizQuestion['type'], string> = { choice: '选择', cloze: '填空', qa: '问答' };
+
+/**
+ * 题型 → 中文标签（未知题型原样返回，不嵌套三元）
+ * @param type 题型（choice / cloze / qa）
+ */
+export function quizTypeLabel(type: string): string {
+  return (QUIZ_TYPE_LABEL as Record<string, string>)[type] ?? type;
+}
+
 export type QuizAnswer = number | string | null;
 
 /**

@@ -18,7 +18,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, use, useRef, useState } from 'react';
+import { useEffect, use, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Collection, type MaterialListItem } from '@/lib/api';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -30,18 +30,12 @@ import { MaterialRow } from '@/features/home/MaterialRow';
 import type { HomeCollection, HomeData } from '@/features/home/types';
 
 /**
- * 页头抬头卡数据：优先取首页聚合里的卷（带研读进度 / 句数 / 最近研习）；
- * 聚合未含本卷（卷刚建尚未进聚合、或聚合失败）而卷详情已到时，用详情拼回退对象
- * （进度 / 句数 / 研习时间未知记零），保证页头仍能渲染
- * @param home   首页聚合数据（未到为 undefined）
- * @param col    卷详情（未到为 undefined）
- * @param id     路由卷 id
- * @returns 抬头卡数据；两处都未到返回 null
+ * 页头抬头卡的回退数据：首页聚合已返回却不含本卷时（如聚合缓存窗口内刚建的卷），
+ * 用卷详情拼一个过渡对象——进度 / 句数 / 研习时间未知记零，只作重取聚合前的占位
+ * @param col 卷详情
+ * @returns 抬头卡回退数据
  */
-function headerCollection(home: HomeData | undefined, col: Collection | undefined, id: number): HomeCollection | null {
-  const fromHome = home?.collections.find((c) => c.id === id);
-  if (fromHome) return fromHome;
-  if (!col) return null;
+function fallbackCollection(col: Collection): HomeCollection {
   return {
     id: col.id,
     name: col.name,
@@ -151,8 +145,23 @@ export default function CollectionDetailPage({ params }: { params: Promise<{ id:
   const [confirmOpen, setConfirmOpen] = useState(false);
   const col = detail.data?.collection;
 
-  /* 页头抬头卡数据与续研书签（书签不属本卷时不传，缎带显示未开卷注记） */
-  const headerCol = headerCollection(home.data, col, collectionId);
+  /* 页头抬头卡数据与续研书签（书签不属本卷时不传，缎带显示未开卷注记）。
+     抬头卡取首页聚合里的卷（带研读进度 / 句数 / 最近研习）。聚合未返回时不出
+     抬头卡（否则已研读的卷会先显示「0% / 0 句 / 未开卷」，与真实篇数同框打架）；
+     聚合已落定才定：含本卷用聚合值；成功却不含本卷（如聚合缓存窗口内刚建的卷）
+     用卷详情拼过渡对象并立刻重取聚合；聚合失败同样拼过渡对象——页头三动作
+     （导入 / 编辑 / 删除）不能因为统计拿不到而消失，统计缺失由失败提示交代 */
+  const fromHome = home.data?.collections.find((c) => c.id === collectionId);
+  const homeSettled = home.isSuccess || home.isError;
+  const headerCol = useMemo(
+    () => fromHome ?? (homeSettled && col ? fallbackCollection(col) : null),
+    [fromHome, homeSettled, col],
+  );
+  const usingFallback = !fromHome && home.isSuccess && headerCol !== null;
+  const refetchHome = home.refetch;
+  useEffect(() => {
+    if (usingFallback) void refetchHome();
+  }, [usingFallback, refetchHome]);
   const resume = home.data?.resume?.collectionId === collectionId ? home.data.resume : null;
 
   /** 打开删除确认弹窗（级联后果与不可恢复在弹窗正文交代） */
@@ -214,8 +223,14 @@ export default function CollectionDetailPage({ params }: { params: Promise<{ id:
             }
           />
         )}
-        {/* 页头数据未到（聚合与卷详情都未返回且未失败）：装载占位 */}
-        {!headerCol && !detail.isError && (
+        {/* 首页聚合装载失败：抬头卡的研读统计为占位值（0），材料列表与三动作照常可用 */}
+        {home.isError && (
+          <p role="alert" className="mb-4 text-body-sm text-destructive">
+            卷研读统计装载失败：{home.error.message}
+          </p>
+        )}
+        {/* 页头数据未到（聚合或卷详情未返回且未失败）：装载占位 */}
+        {!headerCol && !detail.isError && !homeSettled && (
           <p className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</p>
         )}
 

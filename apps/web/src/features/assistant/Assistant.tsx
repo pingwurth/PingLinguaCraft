@@ -267,8 +267,13 @@ function AssistantDrawer() {
             <button type="button" onClick={() => void loadThread(null)} className={SECONDARY_BTN_SM}>
               新对话
             </button>
-            {/* 会话（展开/收起会话列表面板） */}
-            <button type="button" onClick={() => setShowThreads((v) => !v)} className={SECONDARY_BTN_SM}>
+            {/* 会话（展开/收起会话列表面板；aria-expanded 暴露开合状态） */}
+            <button
+              type="button"
+              aria-expanded={showThreads}
+              onClick={() => setShowThreads((v) => !v)}
+              className={SECONDARY_BTN_SM}
+            >
               会话
             </button>
             {/* 关闭抽屉 */}
@@ -301,8 +306,8 @@ function AssistantDrawer() {
                   <button
                     type="button"
                     onClick={() => void loadThread(t.id)}
-                    className={`min-w-0 flex-1 text-left text-on-surface ${
-                      t.id === threadId ? 'text-shell-seal' : ''
+                    className={`min-w-0 flex-1 text-left ${
+                      t.id === threadId ? 'text-shell-seal' : 'text-on-surface'
                     }`}
                   >
                     {/* 会话标题 */}

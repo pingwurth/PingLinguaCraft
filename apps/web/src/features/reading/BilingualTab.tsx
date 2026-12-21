@@ -97,8 +97,11 @@ export function BilingualTab({
   const [ask, setAsk] = useState<AskKey | null>(null);
   /* 隐藏文件输入引用：确认导入后在确认钮的用户手势内程序触发系统文件选择器 */
   const importRef = useRef<HTMLInputElement>(null);
-  /* 句段操作 / 字幕导入失败的就地提示（null = 无）；每次操作前先清 */
+  /* 字幕导入失败的就地提示（null = 无）：入口在桌面工具条（弹窗外），提示条落在句列表上方 */
   const [opError, setOpError] = useState<string | null>(null);
+  /* 编辑弹窗内的句段操作失败提示（按句段 id 记）：弹窗是盖住整页的全屏遮罩，
+     页面流里的提示条会被压在遮罩下面看不见，失败原因必须透传进弹窗就地展示 */
+  const [cueError, setCueError] = useState<{ id: number; msg: string } | null>(null);
 
   /* follow/editingId 的 ref 镜像：滚动函数被切句 effect 与让位回弹计时器
      共用，后者闭包里的 React state 会过期，统一读 ref 取最新值 */
@@ -158,10 +161,12 @@ export function BilingualTab({
      本组件只保留句级 mutation；refresh 别名沿用既有 onSuccess 写法 */
   const refresh = actions.refresh;
 
-  /** 句段操作失败的统一提示：写入列表上方的提示条（错误文案来自 api() 统一契约；
-   *  原生 alert 阻塞线程且与应用样式不符）。此前五个 mutation 只有 onSuccess——
-   *  删除/插入/重译失败界面毫无反馈，用户误以为成功 */
-  const opAlert = (label: string) => (err: Error) => setOpError(`${label}失败：${err.message}`);
+  /** 句段操作失败的统一提示（错误文案来自 api() 统一契约；原生 alert 阻塞线程且
+   *  与应用样式不符）：按句段 id 记入 cueError，由该句的编辑弹窗就地展示。
+   *  此前五个 mutation 只有 onSuccess——删除/插入/重译失败界面毫无反馈，用户误以为成功 */
+  const cueOpError =
+    (label: string, cueId: number) => (err: Error) =>
+      setCueError({ id: cueId, msg: `${label}失败：${err.message}` });
 
   /** 单句重译 */
   const retranslate = useMutation({
@@ -171,34 +176,36 @@ export function BilingualTab({
         body: JSON.stringify({ direction: v.direction }),
       }),
     onSuccess: refresh,
-    onError: opAlert('重新翻译'),
+    onError: (err, v) => cueOpError('重新翻译', v.id)(err),
   });
 
   /** 单句重 STT（任务） */
   const resttCue = useMutation({
     mutationFn: (id: number) => api(`/api/cues/${id}/restt`, { method: 'POST', body: '{}' }),
     onSuccess: refresh,
-    onError: opAlert('重听转写'),
+    onError: (err, id) => cueOpError('重听转写', id)(err),
   });
-
 
   /** 删除句段 */
   const removeCue = useMutation({
     mutationFn: (id: number) => api(`/api/cues/${id}`, { method: 'DELETE' }),
     onSuccess: refresh,
-    onError: opAlert('删除句段'),
+    onError: (err, id) => cueOpError('删除句段', id)(err),
   });
 
   /** 下方插入 */
   const insertCue = useMutation({
-    mutationFn: (afterIndex: number) =>
+    mutationFn: (v: { afterIndex: number; cueId: number }) =>
       api(`/api/materials/${material.id}/cues`, {
         method: 'POST',
-        body: JSON.stringify({ afterIndex }),
+        body: JSON.stringify({ afterIndex: v.afterIndex }),
       }),
     onSuccess: refresh,
-    onError: opAlert('插入句段'),
+    onError: (err, v) => cueOpError('插入句段', v.cueId)(err),
   });
+
+  /** 清掉某句上一次操作的失败提示（再次点操作前排空旧提示） */
+  const clearCueError = () => setCueError(null);
 
   return (
     /* 精读容器：卷级工具条 + 滚动句列表 */
@@ -282,7 +289,7 @@ export function BilingualTab({
         />
       </div>
 
-      {/* 句段操作 / 字幕导入失败提示条（就地可见、可关闭；替代原生 alert） */}
+      {/* 字幕导入失败提示条（桌面工具条入口在弹窗外；就地可见、可关闭） */}
       {opError && (
         <div
           role="alert"
@@ -343,11 +350,21 @@ export function BilingualTab({
             editing={editingId === cue.id}
             onEdit={() => setEditingId(editingId === cue.id ? null : cue.id)}
             onDone={refresh}
-            onRetranslate={(d) => retranslate.mutate({ id: cue.id, direction: d })}
-            onRestt={() => resttCue.mutate(cue.id)}
+            onRetranslate={(d) => {
+              clearCueError();
+              retranslate.mutate({ id: cue.id, direction: d });
+            }}
+            onRestt={() => {
+              clearCueError();
+              resttCue.mutate(cue.id);
+            }}
             onDelete={() => removeCue.mutate(cue.id)}
-            onInsert={() => insertCue.mutate(cue.index)}
+            onInsert={() => {
+              clearCueError();
+              insertCue.mutate({ afterIndex: cue.index, cueId: cue.id });
+            }}
             busy={retranslate.isPending || resttCue.isPending}
+            opError={cueError?.id === cue.id ? cueError.msg : null}
           />
         ))}
       </div>
@@ -369,6 +386,7 @@ function CueRow({
   onDelete,
   onInsert,
   busy,
+  opError,
 }: {
   cue: CueDTO;
   active: boolean;
@@ -380,6 +398,8 @@ function CueRow({
   onDelete: () => void;
   onInsert: () => void;
   busy: boolean;
+  /** 弹窗内句段操作（重译 / 重 STT / 插入 / 删除）的失败原因（null = 无） */
+  opError: string | null;
 }) {
   const [en, setEn] = useState(cue.textEn);
   const [zh, setZh] = useState(cue.textZh ?? '');
@@ -537,8 +557,10 @@ function CueRow({
                   试听
                 </button>
               </div>
-              {/* 保存失败就地提示（不退出编辑态） */}
-              {saveError && <p className="mb-2 text-body-sm text-destructive">{saveError}</p>}
+              {/* 失败就地提示：句段操作失败优先，其次保存失败（都不退出编辑态） */}
+              {(opError || saveError) && (
+                <p role="alert" className="mb-2 text-body-sm text-destructive">{opError ?? saveError}</p>
+              )}
               {/* 操作排 */}
               <div className="flex flex-wrap gap-2 text-label-md">
                 <button
@@ -569,7 +591,7 @@ function CueRow({
                   删除
                 </button>
               </div>
-              {/* 删除确认条（行内）：取消收起；确认后执行删除（失败经列表上方提示条展示） */}
+              {/* 删除确认条（行内）：取消收起；确认后执行删除（失败在上方操作排就地展示） */}
               {askDelete && (
                 <InlineConfirm
                   message="删除该句段？不可恢复。"

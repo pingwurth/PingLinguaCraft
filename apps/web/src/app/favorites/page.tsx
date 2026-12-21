@@ -232,8 +232,9 @@ export default function FavoritesPage() {
                     </span>
                     {analyzeLabel(f.aiAnalysisStatus)}
                   </button>
-                  {/* 展开 / 收起解析（已有解析时出现） */}
-                  {f.aiAnalysisStatus === 'ready' && (
+                  {/* 展开 / 收起解析（已有解析时出现；已展开的卡在重新解析进行中 / 失败后
+                      仍保留收起钮——旧解析内容还在，不能让面板关不掉） */}
+                  {(f.aiAnalysisStatus === 'ready' || expanded === f.id) && (
                     <button
                       type="button"
                       aria-expanded={expanded === f.id}

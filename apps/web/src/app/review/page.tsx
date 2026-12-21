@@ -275,7 +275,7 @@ export default function ReviewPage() {
             {/* 结算统计 */}
             <p className="mt-2 text-body-sm text-on-surface-variant">
               复习 {items.length} 词
-              {relearnItems === null && againItems.length > 0 ? `，其中 ${againItems.length} 词标记「再记」` : ''}
+              {relearnItems === null && againItems.length > 0 ? `，其中 ${againItems.length} 词标记「忘了」` : ''}
             </p>
             {/* 遗忘词清单 */}
             {relearnItems === null && againItems.length > 0 && (

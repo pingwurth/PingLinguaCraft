@@ -18,9 +18,10 @@ import { waitForJob } from '@/lib/jobs/wait';
 import { genLabel, hasDeepArtifact, useArtifactGenerate } from '@/lib/useArtifactGeneration';
 import { INPUT_CLS, PRIMARY_BTN_SM, SECONDARY_BTN_SM, genBtnCls } from '@/lib/ui-classes';
 
-/** 错误信息提取（网络异常与服务端 { error } 统一为可展示文本） */
+/** 错误信息提取（网络异常与服务端 { error } 统一为可展示文本；非 Error 拒绝给中性兜底，
+ *  调用点自行加「生成失败 / 保存失败 / 装载失败」前缀） */
 function errMsg(e: unknown): string {
-  return e instanceof Error ? e.message : '生成失败';
+  return e instanceof Error && e.message ? e.message : '未知错误';
 }
 
 /** 词本形态 */
@@ -148,13 +149,13 @@ export default function WordsPage() {
             {/* 建词本失败就地提示（空名 / 重名 / 网络错误） */}
             {createBook.isError && (
               <p role="alert" className="mb-3 text-label-md text-destructive">
-                词本创建失败：{createBook.error.message}
+                词本创建失败：{errMsg(createBook.error)}
               </p>
             )}
             {/* 词本列表装载失败（失败 ≠ 还没有词本） */}
             {books.isError && (
               <p role="alert" className="mb-3 text-label-md text-destructive">
-                词本列表装载失败：{books.error.message}
+                词本列表装载失败：{errMsg(books.error)}
               </p>
             )}
             {/* 词本项：活动态 = 高阶容器染底半粗（与壳层侧栏导航同款） */}
@@ -191,7 +192,7 @@ export default function WordsPage() {
             ) : words.isError ? (
               /* 装载失败（失败 ≠ 此本尚空） */
               <p className="py-12 text-center text-body-sm text-destructive">
-                词表装载失败：{words.error.message}
+                词表装载失败：{errMsg(words.error)}
               </p>
             ) : (words.data?.words ?? []).length === 0 ? (
               /* 空态：首页空态惯用语 */
@@ -264,8 +265,10 @@ function WordRow({
 }) {
   const [editNote, setEditNote] = useState(false);
   const [note, setNote] = useState(word.noteMd ?? '');
+  /* 已有 AI 笔记（标签 / 按钮文案 / 折叠头徽标共用一个判据） */
+  const hasAiNote = word.aiNoteStatus === 'ready';
   // 按钮文案走 genLabel 单源（与词源/辨析/深学卡同口径：进行中优先于已有产物）
-  const noteLabel = genLabel(word.aiNoteStatus === 'ready', notePending);
+  const noteLabel = genLabel(hasAiNote, notePending);
 
   /* ---- 深学卡（词源拓扑 + 仿写构架，M4；生成回路走 useArtifactGenerate 单源）---- */
   const deep = useQuery({
@@ -313,7 +316,7 @@ function WordRow({
                 笔记
               </span>
             )}
-            {word.aiNoteStatus === 'ready' && (
+            {hasAiNote && (
               <span className="rounded-sm bg-shell-bamboo/10 px-2 py-0.5 text-label-sm text-shell-bamboo">
                 AI
               </span>
@@ -501,7 +504,7 @@ function WordRow({
               {/* 小节标题 */}
               <h4 className="text-title-sm text-on-surface">AI 笔记</h4>
               {/* AI 笔记生成按钮（pending 全程禁用，防重复建任务） */}
-              <button onClick={onGenNote} disabled={notePending} className={genBtnCls(word.aiNoteStatus === 'ready', notePending)}>
+              <button onClick={onGenNote} disabled={notePending} className={genBtnCls(hasAiNote, notePending)}>
                 <span aria-hidden className="material-symbols-outlined text-sm">
                   {notePending ? 'hourglass_top' : 'auto_awesome'}
                 </span>
