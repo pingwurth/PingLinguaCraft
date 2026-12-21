@@ -2,7 +2,8 @@
  * 卷级材料操作单源 hook（桌面双语精读工具条与移动端「更多」抽屉共用）
  *
  * 聚合：活跃任务查询、导入字幕、整卷重译、重新 STT、导出地址与警示文案。
- * 确认界面留给调用方（桌面 confirm()、抽屉行内确认条），本模块只出动作与口径。
+ * 确认界面留给调用方（桌面工具条用共享 ConfirmDialog，抽屉用行内确认条），本模块只出
+ * 动作与口径；卷级任务提交失败经 `error` 暴露，由页面层就地展示（不弹原生 alert）。
  *
  * - 活跃任务查询与页面层任务轮询同 key（['jobs', materialId]）共享缓存、互补
  *   启用：字幕 processing 期间页面层轮询，本观察者让位；其余时段（就绪态的
@@ -38,11 +39,11 @@ export function subtitleExportUrl(
   return `/api/materials/${materialId}/subtitles?format=${format}&mode=${mode}`;
 }
 
-/** 导入字幕警示（桌面 confirm 与抽屉说明共用同一句） */
+/** 导入字幕警示（桌面确认弹窗与抽屉说明共用同一句） */
 export const IMPORT_SUBTITLES_WARNING = '导入将整体替换现有字幕（含人工纠错）';
-/** 整卷重新 STT 警示（桌面 confirm 与抽屉确认条共用同一句） */
+/** 整卷重新 STT 警示（桌面确认弹窗与抽屉确认条共用同一句） */
 export const RESTT_WARNING = '整卷重新 STT 将替换全部原文与词级时间戳（译文丢弃）';
-/** 整卷重译警示（抽屉确认条用；桌面至今无二次确认，保持不加） */
+/** 整卷重译警示（桌面确认弹窗与抽屉确认条共用同一句） */
 export const RETRANSLATE_WARNING = '整卷重译将清空全部现有译文并重新翻译';
 
 /** hook 返回形态（调用方以 props 下发，避免各处重复组装） */
@@ -90,7 +91,8 @@ export function useMaterialActions(materialId: number, processing: boolean) {
     hadActiveRef.current = has;
   }, [runningJob, activeJobs.isSuccess, qc, materialId]);
 
-  /* 卷级任务 mutation（restt / retranslate；失败 alert 与原工具条同口径） */
+  /* 卷级任务 mutation（restt / retranslate）：提交失败不弹原生 alert——经下方 error
+     交给页面层就地展示，用户看得到原因且不阻塞线程 */
   const materialAction = useMutation({
     mutationFn: (v: { action: 'restt' | 'retranslate'; force?: boolean }) =>
       api<{ jobId: string }>(`/api/materials/${materialId}/${v.action}`, {
@@ -98,8 +100,9 @@ export function useMaterialActions(materialId: number, processing: boolean) {
         body: JSON.stringify({ force: v.force }),
       }),
     onSuccess: refresh,
-    onError: (err: Error) => alert(`卷级操作失败：${err.message}`),
   });
+  /* 最近一次卷级任务的提交失败文案（null = 无失败）；随下一次提交 / dismissError 清空 */
+  const error = materialAction.isError ? materialAction.error.message : null;
 
   /* busy 含提交在途：点重译/重 STT 后到任务行落库、轮询带回 runningJob 之间
      有一拍网络窗口，不并入则快速双击可建两个管线任务（接口无并发闸） */
@@ -108,7 +111,7 @@ export function useMaterialActions(materialId: number, processing: boolean) {
   /**
    * 导入字幕（整体替换；纯英文由服务端自动挂重译管线）
    * @param file 用户选择的 SRT / VTT 文件
-   * @throws 请求失败时抛出（调用方决定就地提示还是 alert）
+   * @throws 请求失败时抛出（调用方就地提示）
    */
   const importSubtitles = async (file: File): Promise<void> => {
     const content = await file.text();
@@ -127,5 +130,14 @@ export function useMaterialActions(materialId: number, processing: boolean) {
   /** 整卷重新 STT（重转写 → 重译 → 统计） */
   const startRestt = () => materialAction.mutate({ action: 'restt' });
 
-  return { runningJob, busy, refresh, importSubtitles, startRetranslate, startRestt };
+  return {
+    runningJob,
+    busy,
+    error,
+    dismissError: materialAction.reset,
+    refresh,
+    importSubtitles,
+    startRetranslate,
+    startRestt,
+  };
 }

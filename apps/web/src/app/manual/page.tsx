@@ -9,6 +9,8 @@
  * 词序 = 复习队列到期序（手账「N / 42 词」意象）；词藏页可指定词进入。
  * 五张卡片均以 key={wordId} 渲染：换词即重挂载，草稿/mutation 状态天然
  * 归零（不靠 reset effect 补救，也防上一词的生成/点拨状态漏进新词）。
+ * 视觉：案头壳稿冷灰词汇，与首页同构（页头 = 面包屑 + 衬线题名；各演练区 = 白卡；
+ * 「生成 / 重新生成」键走 genBtnCls 单源）。
  */
 
 import { use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -22,6 +24,7 @@ import { type Discriminate, type WriteCheck } from '@/lib/manualCard';
 import { WRITE_TEXT_MAX } from '@/lib/limits';
 import type { DeepCard } from '@/lib/deepCard';
 import { escapeRegExp } from '@/lib/regexp';
+import { INPUT_CLS, OUTLINE_SEAL_BTN_SM, SECONDARY_BTN_SM, genBtnCls } from '@/lib/ui-classes';
 
 /** 手册聚合数据形态（GET /api/words/[id]/manual） */
 interface ManualData {
@@ -105,8 +108,8 @@ function highlightWord(text: string, lemma: string): ReactNode[] {
     .split(new RegExp(`(\\b${escapeRegExp(lemma)}\\w*\\b)`, 'i'))
     .map((p, i) =>
       i % 2 === 1 ? (
-        /* 命中词形：朱砂底高亮 */
-        <mark key={i} className="rounded-sm bg-primary/15 px-0.5 font-medium text-primary">
+        /* 命中词形：浅朱印底 + 深朱字高亮 */
+        <mark key={i} className="rounded-sm bg-primary-fixed px-0.5 font-medium text-shell-seal">
           {p}
         </mark>
       ) : (
@@ -194,126 +197,164 @@ export default function ManualPage({
   const pos = items.findIndex((q) => q.wordId === wordId);
 
   return (
-    /* 页面容器 */
-    <div className="mx-auto w-full max-w-2xl px-5 py-6 md:py-10">
-      {/* 页头：返回词藏 + 标题 + 手账进度 */}
-      <header className="mb-5 flex items-center gap-3">
-        {/* 返回词藏的返回键 */}
-        <Link
-          href="/words"
-          aria-label="返回词藏"
-          className="flex size-9 items-center justify-center rounded-md text-muted-foreground hover:text-primary"
-        >
-          <span className="material-symbols-outlined">arrow_back</span>
-        </Link>
-        {/* 页标题与手账进度 */}
-        <div className="flex-1">
-          <h2 className="font-serif text-2xl">研习手册</h2>
-          <p className="text-xs text-ochre">
-            SRS 记忆轮转 · {queue.data ? `${queue.data.stats.dueCount} 词在轮` : '…'}
-            {pos >= 0 && ` · 第 ${pos + 1} / ${items.length} 词`}
-          </p>
-        </div>
-        {/* 上一词 / 下一词导航 */}
-        <nav className="flex gap-1" aria-label="词序导航">
-          <button
-            onClick={() => pos > 0 && setWordId(items[pos - 1]!.wordId)}
-            disabled={pos <= 0}
-            aria-label="上一词"
-            className="flex size-9 items-center justify-center rounded-md border border-border text-muted-foreground disabled:opacity-30"
-          >
-            <span className="material-symbols-outlined">chevron_left</span>
-          </button>
-          <button
-            onClick={() => pos >= 0 && pos < items.length - 1 && setWordId(items[pos + 1]!.wordId)}
-            disabled={pos < 0 || pos >= items.length - 1}
-            aria-label="下一词"
-            className="flex size-9 items-center justify-center rounded-md border border-border text-muted-foreground disabled:opacity-30"
-          >
-            <span className="material-symbols-outlined">chevron_right</span>
-          </button>
-        </nav>
-      </header>
-
-      {wordId === null ? (
-        /* 待定词占位（队列失败/空库/装载中三态在组件内早返回） */
-        <QueuePlaceholder queueError={queue.isError ? queue.error : null} queueReady={queue.isSuccess} empty={items.length === 0} />
-      ) : manual.isLoading ? (
-        <p className="py-16 text-center text-sm text-muted-foreground">装载中…</p>
-      ) : manual.isError || !manual.data ? (
-        /* 聚合数据失败（词不存在等）：给出可见错误而非空白 */
-        <p className="py-16 text-center text-sm text-destructive">手册装载失败：{errMsg(manual.error)}</p>
-      ) : (
-        <>
-          {/* ===== 词头卡：词条 + 音标朗读 + SRS 轮转 ===== */}
-          <section className="deckle mb-4 rounded-md border bg-card px-5 py-4">
-            {/* 词条行：大字词条 + 状态徽标 */}
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h3 className="font-serif text-3xl tracking-wide">{manual.data.word.displayForm}</h3>
-              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-                {STATUS_LABEL[manual.data.word.status] ?? manual.data.word.status}
-              </span>
-            </div>
-            {/* 音标行：英美双音标 + 各自朗读键 */}
-            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-              {manual.data.word.phoneticUk && (
-                <button onClick={() => speak(manual.data.word.displayForm)} className="flex items-center gap-1 hover:text-primary">
-                  {/* 英音音标与朗读键 */}
-                  <span className="material-symbols-outlined text-base">volume_up</span>
-                  英 {manual.data.word.phoneticUk}
-                </button>
-              )}
-              {manual.data.word.phoneticUs && (
-                <button onClick={() => speak(manual.data.word.displayForm)} className="flex items-center gap-1 hover:text-primary">
-                  {/* 美音音标与朗读键 */}
-                  <span className="material-symbols-outlined text-base">volume_up</span>
-                  美 {manual.data.word.phoneticUs}
-                </button>
-              )}
-              {/* 无音标时的兜底朗读键 */}
-              {!manual.data.word.phoneticUk && !manual.data.word.phoneticUs && (
-                <button onClick={() => speak(manual.data.word.displayForm)} className="flex items-center gap-1 hover:text-primary">
-                  <span className="material-symbols-outlined text-base">volume_up</span>
-                  朗读
-                </button>
-              )}
-            </div>
-            {/* SRS 轮转行：复习次数 / 稳定性 / 到期 */}
-            <p className="mt-2 text-xs text-ochre">
-              {manual.data.srs
-                ? `第 ${manual.data.srs.reps} 次轮转 · 稳定性 ${manual.data.srs.stability.toFixed(1)} 天 · ${dueLabel(manual.data.srs.dueMs)}`
-                : '尚未建卡（智能复习首答后进入 FSRS 轮转）'}
+    /* 页面容器：与首页同款冷灰页底；阅读流窄列 */
+    <div className="w-full bg-surface px-5 py-6 md:px-10 md:py-10 md:pb-16">
+      <div className="mx-auto w-full max-w-2xl">
+        {/* 页头：面包屑（词藏 → 手册）+ 题名 + SRS 进度 + 上一词 / 下一词 */}
+        <header className="mb-5 flex flex-wrap items-center gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            {/* 面包屑：上级页「文墨词札」+ 本页名 */}
+            <nav
+              aria-label="所在位置"
+              className="flex items-center gap-2 text-label-md text-on-surface-variant"
+            >
+              <Link
+                href="/words"
+                className="flex items-center gap-1 transition-colors hover:text-shell-seal"
+              >
+                <span aria-hidden className="material-symbols-outlined text-base">history_edu</span>
+                <span>文墨词札</span>
+              </Link>
+              <span aria-hidden className="text-outline/50">/</span>
+              <span className="text-title-sm tracking-wide text-on-surface">研习手册</span>
+            </nav>
+            {/* 页标题 */}
+            <h1 className="font-serif text-headline-md font-normal tracking-tight text-on-surface md:text-headline-lg">
+              研习手册
+            </h1>
+            {/* 副标：SRS 轮转统计与手账位次 */}
+            <p className="text-label-sm text-outline">
+              SRS 记忆轮转 · {queue.data ? `${queue.data.stats.dueCount} 词在轮` : '…'}
+              {pos >= 0 && ` · 第 ${pos + 1} / ${items.length} 词`}
             </p>
-          </section>
+          </div>
+          {/* 上一词 / 下一词导航（队列首尾禁用） */}
+          <nav className="flex shrink-0 gap-1" aria-label="词序导航">
+            {/* 上一词 */}
+            <button
+              type="button"
+              onClick={() => pos > 0 && setWordId(items[pos - 1]!.wordId)}
+              disabled={pos <= 0}
+              aria-label="上一词"
+              title="上一词"
+              className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-surface-container text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface disabled:opacity-40"
+            >
+              <span aria-hidden className="material-symbols-outlined">chevron_left</span>
+            </button>
+            {/* 下一词 */}
+            <button
+              type="button"
+              onClick={() => pos >= 0 && pos < items.length - 1 && setWordId(items[pos + 1]!.wordId)}
+              disabled={pos < 0 || pos >= items.length - 1}
+              aria-label="下一词"
+              title="下一词"
+              className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-surface-container text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface disabled:opacity-40"
+            >
+              <span aria-hidden className="material-symbols-outlined">chevron_right</span>
+            </button>
+          </nav>
+        </header>
 
-          {/* ===== 语境/生成/演练五卡（key=wordId：换词整卡重挂，状态天然归零） ===== */}
-          <ContextCueCard key={`cue-${wordId}`} data={manual.data} speak={speak} />
-          <EtymologyCard key={`deep-${wordId}`} wordId={wordId} example={manual.data.cue?.textEn ?? null} />
-          <DiscriminateCard key={`disc-${wordId}`} wordId={wordId} example={manual.data.cue?.textEn ?? null} />
-          <SpellDrillCard
-            key={`spell-${wordId}`}
-            target={manual.data.word.displayForm}
-            sentence={manual.data.cue?.textEn ?? null}
-            lemma={manual.data.word.lemma}
-            speak={speak}
+        {wordId === null ? (
+          /* 待定词占位（队列失败/空库/装载中三态在组件内早返回） */
+          <QueuePlaceholder
+            queueError={queue.isError ? queue.error : null}
+            queueReady={queue.isSuccess}
+            empty={items.length === 0}
           />
-          <WriteCard
-            key={`write-${wordId}`}
-            wordId={wordId}
-            displayForm={manual.data.word.displayForm}
-            noteMd={manual.data.word.noteMd}
-          />
-
-          {/* ===== 我的笔记（只读展示；编辑回词藏页） ===== */}
-          {manual.data.word.noteMd && (
-            <section className="deckle mb-4 rounded-md border bg-card px-5 py-4">
-              {/* 小节标题 */}
-              <h4 className="mb-2 text-xs font-medium text-muted-foreground">手账笔记</h4>
-              <MarkdownView source={manual.data.word.noteMd} />
+        ) : manual.isLoading ? (
+          /* 聚合数据装载中 */
+          <p className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</p>
+        ) : manual.isError || !manual.data ? (
+          /* 聚合数据失败（词不存在等）：给出可见错误而非空白 */
+          <p className="py-16 text-center text-body-sm text-destructive">手册装载失败：{errMsg(manual.error)}</p>
+        ) : (
+          <>
+            {/* ===== 词头卡：词条 + 音标朗读 + SRS 轮转 ===== */}
+            <section className="mb-4 rounded-[8px] bg-surface-container-lowest px-5 py-4 shadow-sm">
+              {/* 词条行：大字词条 + 状态徽标 */}
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                {/* 词条（衬线大字） */}
+                <h2 className="font-serif text-headline-lg text-on-surface">{manual.data.word.displayForm}</h2>
+                {/* 状态徽标（中性 chip） */}
+                <span className="rounded-sm bg-surface-container px-2 py-0.5 text-label-sm text-on-surface-variant">
+                  {STATUS_LABEL[manual.data.word.status] ?? manual.data.word.status}
+                </span>
+              </div>
+              {/* 音标行：英美双音标 + 各自朗读键 */}
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-body-sm text-on-surface-variant">
+                {/* 英音音标与朗读键 */}
+                {manual.data.word.phoneticUk && (
+                  <button
+                    type="button"
+                    onClick={() => speak(manual.data.word.displayForm)}
+                    className="flex items-center gap-1 transition-colors hover:text-shell-seal"
+                  >
+                    <span aria-hidden className="material-symbols-outlined text-base">volume_up</span>
+                    英 {manual.data.word.phoneticUk}
+                  </button>
+                )}
+                {/* 美音音标与朗读键 */}
+                {manual.data.word.phoneticUs && (
+                  <button
+                    type="button"
+                    onClick={() => speak(manual.data.word.displayForm)}
+                    className="flex items-center gap-1 transition-colors hover:text-shell-seal"
+                  >
+                    <span aria-hidden className="material-symbols-outlined text-base">volume_up</span>
+                    美 {manual.data.word.phoneticUs}
+                  </button>
+                )}
+                {/* 无音标时的兜底朗读键 */}
+                {!manual.data.word.phoneticUk && !manual.data.word.phoneticUs && (
+                  <button
+                    type="button"
+                    onClick={() => speak(manual.data.word.displayForm)}
+                    className="flex items-center gap-1 transition-colors hover:text-shell-seal"
+                  >
+                    <span aria-hidden className="material-symbols-outlined text-base">volume_up</span>
+                    朗读
+                  </button>
+                )}
+              </div>
+              {/* SRS 轮转行：复习次数 / 稳定性 / 到期 */}
+              <p className="mt-2 text-label-md text-outline">
+                {manual.data.srs
+                  ? `第 ${manual.data.srs.reps} 次轮转 · 稳定性 ${manual.data.srs.stability.toFixed(1)} 天 · ${dueLabel(manual.data.srs.dueMs)}`
+                  : '尚未建卡（智能复习首答后进入 FSRS 轮转）'}
+              </p>
             </section>
-          )}
-        </>
-      )}
+
+            {/* ===== 语境/生成/演练五卡（key=wordId：换词整卡重挂，状态天然归零） ===== */}
+            <ContextCueCard key={`cue-${wordId}`} data={manual.data} speak={speak} />
+            <EtymologyCard key={`deep-${wordId}`} wordId={wordId} example={manual.data.cue?.textEn ?? null} />
+            <DiscriminateCard key={`disc-${wordId}`} wordId={wordId} example={manual.data.cue?.textEn ?? null} />
+            <SpellDrillCard
+              key={`spell-${wordId}`}
+              target={manual.data.word.displayForm}
+              sentence={manual.data.cue?.textEn ?? null}
+              lemma={manual.data.word.lemma}
+              speak={speak}
+            />
+            <WriteCard
+              key={`write-${wordId}`}
+              wordId={wordId}
+              displayForm={manual.data.word.displayForm}
+              noteMd={manual.data.word.noteMd}
+            />
+
+            {/* ===== 我的笔记（只读展示；编辑回词藏页） ===== */}
+            {manual.data.word.noteMd && (
+              <section className="mb-4 rounded-[8px] bg-surface-container-lowest px-5 py-4 shadow-sm">
+                {/* 小节标题 */}
+                <h4 className="mb-2 text-label-sm uppercase tracking-wider text-outline">手账笔记</h4>
+                {/* 笔记渲染 */}
+                <MarkdownView source={manual.data.word.noteMd} />
+              </section>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -323,7 +364,7 @@ export default function ManualPage({
  * ------------------------------------------------------------------------- */
 
 /**
- * 原典语境卡：收录句段双语对读，目标词朱砂高亮；可朗读句、跳原声定位
+ * 原典语境卡：收录句段双语对读，目标词高亮；可朗读句、跳原声定位
  * @param props.data 手册聚合数据（取 cue 与 lemma）
  * @param props.speak 朗读函数
  */
@@ -331,36 +372,39 @@ function ContextCueCard({ data, speak }: { data: ManualData; speak: (t: string) 
   const { cue, word } = data;
   if (!cue) {
     return (
-      /* 无原典句卡：收录时未挂句段的兜底提示 */
-      <section className="deckle mb-4 rounded-md border border-dashed bg-card/50 px-5 py-4 text-center">
-        <p className="text-xs text-muted-foreground">此词收录时未挂原典句段（播放页点词收录可溯源）</p>
+      /* 无原典句卡：收录时未挂句段的兜底提示（空态惯用语） */
+      <section className="mb-4 flex flex-col items-center rounded-[8px] border border-dashed border-outline-variant/60 bg-surface-container-lowest/50 px-5 py-8 text-center">
+        {/* 兜底图标 */}
+        <span aria-hidden className="material-symbols-outlined mb-2 text-3xl text-outline">format_quote</span>
+        {/* 兜底文案 */}
+        <p className="text-body-sm text-on-surface-variant">此词收录时未挂原典句段（播放页点词收录可溯源）</p>
       </section>
     );
   }
   return (
-    /* 语境卡容器 */
-    <section className="deckle mb-4 rounded-md border bg-card px-5 py-4">
+    /* 语境卡（白卡） */
+    <section className="mb-4 rounded-[8px] bg-surface-container-lowest px-5 py-4 shadow-sm">
       {/* 小节标题 + 去原声入口 */}
       <div className="mb-2 flex items-center justify-between">
-        <h4 className="text-xs font-medium text-muted-foreground">原典语境 · {cue.materialTitle}</h4>
-        <Link
-          href={`/material/${cue.materialId}?t=${cue.startMs + 1}`}
-          className="flex items-center gap-1 text-xs text-ochre hover:text-primary"
-        >
-          <span className="material-symbols-outlined text-sm">play_circle</span>
+        {/* 小节标题：区名 + 出处材料 */}
+        <h4 className="text-label-sm uppercase tracking-wider text-outline">原典语境 · {cue.materialTitle}</h4>
+        {/* 去原声：跳播放页定位到该句（描边朱按钮） */}
+        <Link href={`/material/${cue.materialId}?t=${cue.startMs + 1}`} className={OUTLINE_SEAL_BTN_SM}>
+          <span aria-hidden className="material-symbols-outlined text-sm">play_circle</span>
           去原声
         </Link>
       </div>
       {/* 英文原句（目标词高亮） */}
-      <p className="font-serif text-lg leading-relaxed">{highlightWord(cue.textEn, word.lemma)}</p>
+      <p className="font-serif text-lg leading-relaxed text-on-surface">{highlightWord(cue.textEn, word.lemma)}</p>
       {/* 中文译文 */}
-      {cue.textZh && <p className="mt-1.5 text-sm text-muted-foreground">{cue.textZh}</p>}
-      {/* 朗读整句键 */}
+      {cue.textZh && <p className="mt-1.5 text-body-sm text-on-surface-variant">{cue.textZh}</p>}
+      {/* 朗读整句键（竹青文字链，同首页小笺入口） */}
       <button
+        type="button"
         onClick={() => speak(cue.textEn)}
-        className="mt-2 flex items-center gap-1 text-xs text-muted-foreground hover:text-primary"
+        className="mt-2 flex items-center gap-1 text-body-sm text-shell-bamboo transition-colors hover:text-on-surface"
       >
-        <span className="material-symbols-outlined text-sm">record_voice_over</span>
+        <span aria-hidden className="material-symbols-outlined text-sm">record_voice_over</span>
         朗读原句
       </button>
     </section>
@@ -384,75 +428,97 @@ function EtymologyCard({ wordId, example }: { wordId: number; example: string | 
   const { query: deep, gen } = useArtifactGeneration<DeepData>(wordId, 'deep', hasDeep);
 
   return (
-    /* 词源卡容器 */
-    <section className="deckle mb-4 rounded-md border bg-card px-5 py-4">
-      {/* 小节标题 + 生成键 */}
+    /* 词源卡（白卡） */
+    <section className="mb-4 rounded-[8px] bg-surface-container-lowest px-5 py-4 shadow-sm">
+      {/* 小节标题 + 生成键（尚无产物 = 主按钮；已有 / 进行中 = 次按钮） */}
       <div className="mb-2 flex items-center justify-between">
-        <h4 className="text-xs font-medium text-muted-foreground">词源溯流 · 仿写构架</h4>
+        {/* 小节标题 */}
+        <h4 className="text-label-sm uppercase tracking-wider text-outline">词源溯流 · 仿写构架</h4>
+        {/* 生成键 */}
         <button
+          type="button"
           onClick={() => gen.mutate()}
           disabled={gen.isPending}
-          className="flex items-center gap-1 rounded border border-secondary/50 px-2.5 py-1 text-xs text-secondary disabled:opacity-50"
+          className={genBtnCls(hasDeep(deep.data), gen.isPending)}
         >
-          <span className="material-symbols-outlined text-sm">account_tree</span>
+          <span aria-hidden className="material-symbols-outlined text-sm">
+            {gen.isPending ? 'hourglass_top' : 'account_tree'}
+          </span>
           {genLabel(hasDeep(deep.data), gen.isPending)}
         </button>
       </div>
       {/* 生成失败提示 */}
-      {gen.isError && <p className="mb-1.5 text-xs text-destructive">生成失败：{errMsg(gen.error)}</p>}
+      {gen.isError && (
+        <p role="alert" className="mb-1.5 text-label-md text-destructive">
+          生成失败：{errMsg(gen.error)}
+        </p>
+      )}
+      {/* 卡体四态早返回（装载中/失败/词源/空态），不嵌套三元 */}
       {(() => {
-        /* 卡体四态早返回（装载中/失败/词源/空态），不嵌套三元 */
-        if (deep.isLoading) return <p className="text-xs text-muted-foreground">装载中…</p>;
+        if (deep.isLoading) return <p className="text-body-sm text-on-surface-variant">装载中…</p>;
         if (deep.isError) {
           /* 查询失败 ≠ 尚未生成：如实报错，否则用户会去点一次注定无功的生成 */
-          return <p className="text-xs text-destructive">深学数据装载失败：{errMsg(deep.error)}</p>;
+          return (
+            <p role="alert" className="text-body-sm text-destructive">
+              深学数据装载失败：{errMsg(deep.error)}
+            </p>
+          );
         }
         if (!deep.data?.etymology) {
           return (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-body-sm text-on-surface-variant">
               尚未生成（需在设置页配置 LLM 档案{example ? '' : '；无原典例句，生成质量可能略降'}）
             </p>
           );
         }
         return (
-        <div className="rounded-md bg-muted/40 p-3 text-xs">
-          {/* 词源概述 */}
-          <p className="text-sm">{deep.data.etymology.origin}</p>
-          {/* 构词成分 */}
-          {deep.data.etymology.roots.length > 0 && (
-            <div className="mt-2 border-l-2 border-primary/40 pl-3">
-              {deep.data.etymology.roots.map((r, i) => (
-                <p key={i}>
-                  <span className="font-serif font-medium">{r.part}</span>
-                  <span className="text-muted-foreground"> — {r.meaning}</span>
-                  {r.lang && <span className="ml-1 text-[10px] text-ochre">（{r.lang}）</span>}
-                </p>
-              ))}
-            </div>
-          )}
-          {/* 同源词 */}
-          {deep.data.etymology.related.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {deep.data.etymology.related.map((r, i) => (
-                <span key={i} className="rounded-full bg-background px-2 py-0.5" title={r.relation}>
-                  {r.word}
-                </span>
-              ))}
-            </div>
-          )}
-          {/* 仿写构架（下方仿写演练的参考） */}
-          {deep.data.frames && deep.data.frames.length > 0 && (
-            <div className="mt-3 border-t border-border pt-2">
-              <p className="mb-1 text-[11px] text-ochre">仿写构架</p>
-              {deep.data.frames.map((f, i) => (
-                <p key={i} className="font-serif">
-                  {f.pattern}
-                  {f.tip && <span className="ml-2 font-sans text-[11px] text-muted-foreground">{f.tip}</span>}
-                </p>
-              ))}
-            </div>
-          )}
-        </div>
+          /* 词源内容面板（浅卡） */
+          <div className="rounded-sm bg-surface-container-low p-3 text-body-sm">
+            {/* 词源概述 */}
+            <p className="text-body-md text-on-surface">{deep.data.etymology.origin}</p>
+            {/* 构词成分（深朱左线） */}
+            {deep.data.etymology.roots.length > 0 && (
+              <div className="mt-2 border-l-2 border-shell-seal/40 pl-3">
+                {deep.data.etymology.roots.map((r, i) => (
+                  /* 单个构词成分：词素 — 含义（语种注） */
+                  <p key={i}>
+                    <span className="font-serif font-medium text-on-surface">{r.part}</span>
+                    <span className="text-on-surface-variant"> — {r.meaning}</span>
+                    {r.lang && <span className="ml-1 text-label-sm text-outline">（{r.lang}）</span>}
+                  </p>
+                ))}
+              </div>
+            )}
+            {/* 同源词 chip 排 */}
+            {deep.data.etymology.related.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {deep.data.etymology.related.map((r, i) => (
+                  /* 同源词 chip（悬停看关系） */
+                  <span
+                    key={i}
+                    className="rounded-sm bg-surface-container-lowest px-2 py-0.5 text-on-surface"
+                    title={r.relation}
+                  >
+                    {r.word}
+                  </span>
+                ))}
+              </div>
+            )}
+            {/* 仿写构架（下方仿写演练的参考） */}
+            {deep.data.frames && deep.data.frames.length > 0 && (
+              <div className="mt-3 border-t border-surface-container-high pt-2">
+                {/* 小节标签 */}
+                <p className="mb-1 text-label-sm text-outline">仿写构架</p>
+                {deep.data.frames.map((f, i) => (
+                  /* 单条构架：句式 + 提示 */
+                  <p key={i} className="font-serif text-on-surface">
+                    {f.pattern}
+                    {f.tip && <span className="ml-2 font-sans text-label-sm text-on-surface-variant">{f.tip}</span>}
+                  </p>
+                ))}
+              </div>
+            )}
+          </div>
         );
       })()}
     </section>
@@ -475,51 +541,68 @@ function DiscriminateCard({ wordId, example }: { wordId: number; example: string
   const { query: matrix, gen } = useArtifactGeneration<MatrixData>(wordId, 'discriminate', hasMatrix);
 
   return (
-    /* 辨析卡容器 */
-    <section className="deckle mb-4 rounded-md border bg-card px-5 py-4">
-      {/* 小节标题 + 生成键 */}
+    /* 辨析卡（白卡） */
+    <section className="mb-4 rounded-[8px] bg-surface-container-lowest px-5 py-4 shadow-sm">
+      {/* 小节标题 + 生成键（同词源卡口径） */}
       <div className="mb-2 flex items-center justify-between">
-        <h4 className="text-xs font-medium text-muted-foreground">文人辨析矩阵</h4>
+        {/* 小节标题 */}
+        <h4 className="text-label-sm uppercase tracking-wider text-outline">文人辨析矩阵</h4>
+        {/* 生成键 */}
         <button
+          type="button"
           onClick={() => gen.mutate()}
           disabled={gen.isPending}
-          className="flex items-center gap-1 rounded border border-secondary/50 px-2.5 py-1 text-xs text-secondary disabled:opacity-50"
+          className={genBtnCls(hasMatrix(matrix.data), gen.isPending)}
         >
-          <span className="material-symbols-outlined text-sm">psychology_alt</span>
+          <span aria-hidden className="material-symbols-outlined text-sm">
+            {gen.isPending ? 'hourglass_top' : 'psychology_alt'}
+          </span>
           {genLabel(hasMatrix(matrix.data), gen.isPending)}
         </button>
       </div>
       {/* 生成失败提示 */}
-      {gen.isError && <p className="mb-1.5 text-xs text-destructive">生成失败：{errMsg(gen.error)}</p>}
+      {gen.isError && (
+        <p role="alert" className="mb-1.5 text-label-md text-destructive">
+          生成失败：{errMsg(gen.error)}
+        </p>
+      )}
+      {/* 卡体四态早返回（装载中/失败/矩阵/空态），不嵌套三元 */}
       {(() => {
-        /* 卡体四态早返回（装载中/失败/矩阵/空态），不嵌套三元 */
-        if (matrix.isLoading) return <p className="text-xs text-muted-foreground">装载中…</p>;
+        if (matrix.isLoading) return <p className="text-body-sm text-on-surface-variant">装载中…</p>;
         if (matrix.isError) {
-          /* 查询失败 ≠ 尚未生成：如实报错，否则用户会去点一次注定无功的生成 */
-          return <p className="text-xs text-destructive">辨析矩阵装载失败：{errMsg(matrix.error)}</p>;
+          /* 查询失败 ≠ 尚未生成：如实报错 */
+          return (
+            <p role="alert" className="text-body-sm text-destructive">
+              辨析矩阵装载失败：{errMsg(matrix.error)}
+            </p>
+          );
         }
         if (!matrix.data?.matrix) {
           return (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-body-sm text-on-surface-variant">
               尚未生成（需在设置页配置 LLM 档案{example ? '' : '；无原典例句，生成质量可能略降'}）
             </p>
           );
         }
         return (
-        <div>
-          {/* 一句意象总评 */}
-          <p className="font-serif text-sm italic text-ochre">意象：{matrix.data.matrix.summary}</p>
-          {/* 近义对比列表 */}
-          <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-            {matrix.data.matrix.rivals.map((r, i) => (
-              <div key={i} className="min-w-40 flex-1 rounded-md bg-muted/40 p-3 text-xs">
-                <p className="font-serif text-sm font-medium">{r.word}</p>
-                <p className="mt-1 text-primary">{r.focus}</p>
-                <p className="mt-1 text-muted-foreground">{r.nuance}</p>
-              </div>
-            ))}
+          <div>
+            {/* 一句意象总评（衬线斜体注脚） */}
+            <p className="font-serif text-body-sm italic text-outline">意象：{matrix.data.matrix.summary}</p>
+            {/* 近义对比列表 */}
+            <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              {matrix.data.matrix.rivals.map((r, i) => (
+                /* 单个近义词块（浅卡） */
+                <div key={i} className="min-w-40 flex-1 rounded-sm bg-surface-container-low p-3 text-body-sm">
+                  {/* 近义词 */}
+                  <p className="font-serif text-body-md font-medium text-on-surface">{r.word}</p>
+                  {/* 侧重（深朱强调） */}
+                  <p className="mt-1 text-shell-seal">{r.focus}</p>
+                  {/* 细微差别 */}
+                  <p className="mt-1 text-on-surface-variant">{r.nuance}</p>
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
         );
       })()}
     </section>
@@ -536,9 +619,9 @@ function DiscriminateCard({ wordId, example }: { wordId: number; example: string
  * @param c 目标字母
  */
 function slotCls(t: string | undefined, c: string): string {
-  if (t === undefined) return 'border-border text-muted-foreground';
-  if (t === c) return 'border-secondary/60 text-secondary';
-  return 'border-destructive/60 text-destructive';
+  if (t === undefined) return 'border-surface-container-high text-on-surface-variant';
+  if (t === c) return 'border-shell-bamboo text-shell-bamboo';
+  return 'border-destructive text-destructive';
 }
 
 /**
@@ -595,14 +678,17 @@ function SpellDrillCard({
     : null;
 
   return (
-    /* 拼字卡容器 */
-    <section className="deckle mb-4 rounded-md border bg-card px-5 py-4">
+    /* 拼字卡（白卡） */
+    <section className="mb-4 rounded-[8px] bg-surface-container-lowest px-5 py-4 shadow-sm">
       {/* 小节标题 + 操作键组 */}
-      <div className="mb-2 flex items-center justify-between">
-        <h4 className="text-xs font-medium text-muted-foreground">拼字演练 · 逐字母默写</h4>
-        <div className="flex gap-2 text-xs">
-          {/* 提示键：先修首个错位再补下一字母 */}
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        {/* 小节标题 */}
+        <h4 className="text-label-sm uppercase tracking-wider text-outline">拼字演练 · 逐字母默写</h4>
+        {/* 操作键组：提示 / 重来 / 听音 */}
+        <div className="flex gap-2">
+          {/* 提示键：先修首个错位再补下一字母；已完成时禁用 */}
           <button
+            type="button"
             onClick={() =>
               setTyped((t) => {
                 /* 直接在尾部追加会让错位字母永远留在槽里——complete（精确
@@ -614,34 +700,39 @@ function SpellDrillCard({
               })
             }
             disabled={complete}
-            className="rounded border border-border px-2 py-1 text-muted-foreground disabled:opacity-40"
+            className={SECONDARY_BTN_SM}
           >
             提示
           </button>
-          {/* 重来键 */}
-          <button
-            onClick={() => setTyped('')}
-            className="rounded border border-border px-2 py-1 text-muted-foreground"
-          >
+          {/* 重来键：清空已输入 */}
+          <button type="button" onClick={() => setTyped('')} className={SECONDARY_BTN_SM}>
             重来
           </button>
-          {/* 听音键 */}
-          <button onClick={() => speak(target)} className="rounded border border-border px-2 py-1 text-muted-foreground">
+          {/* 听音键：朗读目标词 */}
+          <button
+            type="button"
+            onClick={() => speak(target)}
+            className="flex items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
+          >
+            <span aria-hidden className="material-symbols-outlined text-sm">volume_up</span>
             听音
           </button>
         </div>
       </div>
       {/* 挖空原句（回忆线索） */}
-      {cloze && cloze.trim() && <p className="mb-2 font-serif text-sm text-muted-foreground">{cloze}</p>}
+      {cloze && cloze.trim() && (
+        <p className="mb-2 font-serif text-body-sm text-on-surface-variant">{cloze}</p>
+      )}
       {/* 字母槽位行 */}
       <div className="flex flex-wrap gap-1">
         {letters.map((c, i) => {
           /* 槽位配色：已对竹青 / 已错朱砂 / 未输灰槽（slotCls 单源） */
           const cls = slotCls(typed[i], c);
           return (
+            /* 单个字母槽 */
             <span
               key={i}
-              className={`flex size-8 items-center justify-center rounded border font-mono text-sm ${cls}`}
+              className={`flex size-8 items-center justify-center rounded-sm border font-mono text-body-sm ${cls}`}
             >
               {typed[i] ?? '·'}
             </span>
@@ -660,11 +751,14 @@ function SpellDrillCard({
         autoCorrect="off"
         spellCheck={false}
         aria-label="逐字母默写输入"
-        className="mt-2 h-9 w-full rounded border border-input bg-background px-2 font-mono text-sm tracking-[0.3em]"
+        className={`${INPUT_CLS} mt-2 h-9 w-full px-2 font-mono text-base tracking-[0.3em]`}
       />
       {/* 完成印证文案 */}
-      {complete && <p className="mt-2 text-xs text-secondary">印证无误 · 已朗读</p>}
-      {wrongAt >= 0 && <p className="mt-2 text-xs text-destructive">第 {wrongAt + 1} 个字母有误，改过再续</p>}
+      {complete && <p className="mt-2 text-label-md text-shell-bamboo">印证无误 · 已朗读</p>}
+      {/* 错位提示 */}
+      {wrongAt >= 0 && (
+        <p className="mt-2 text-label-md text-destructive">第 {wrongAt + 1} 个字母有误，改过再续</p>
+      )}
     </section>
   );
 }
@@ -722,10 +816,10 @@ function WriteCard({ wordId, displayForm, noteMd }: { wordId: number; displayFor
   });
 
   return (
-    /* 仿写卡容器 */
-    <section className="deckle mb-4 rounded-md border bg-card px-5 py-4">
+    /* 仿写卡（白卡） */
+    <section className="mb-4 rounded-[8px] bg-surface-container-lowest px-5 py-4 shadow-sm">
       {/* 小节标题 */}
-      <h4 className="mb-2 text-xs font-medium text-muted-foreground">仿写演练 · 将 {displayForm} 付诸笔端</h4>
+      <h4 className="mb-2 text-label-sm uppercase tracking-wider text-outline">仿写演练 · 将 {displayForm} 付诸笔端</h4>
       {/* 仿写输入区（maxLength 与服务端闸同源：超长不会再被静默截断评分） */}
       <textarea
         value={text}
@@ -739,59 +833,90 @@ function WriteCard({ wordId, displayForm, noteMd }: { wordId: number; displayFor
         }}
         maxLength={WRITE_TEXT_MAX}
         placeholder={`写一句包含 ${displayForm} 的话…`}
-        className="min-h-20 w-full rounded border border-input bg-background p-2 text-sm"
+        aria-label="仿写输入"
+        className={`${INPUT_CLS} min-h-20 w-full p-2 text-base`}
       />
       {/* 操作行：字数 + AI 点拨键 + 收入笔记键 */}
-      <div className="mt-2 flex items-center gap-2">
-        <span className="text-[11px] text-muted-foreground">
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {/* 字数计数 */}
+        <span className="text-label-sm text-outline">
           已键入 {text.trim().length} / {WRITE_TEXT_MAX} 字
         </span>
+        {/* AI 点拨（描边朱；空草稿 / 点拨中禁用） */}
         <button
+          type="button"
           onClick={() => check.mutate(text)}
           disabled={!text.trim() || check.isPending}
-          className="ml-auto flex items-center gap-1 rounded border border-secondary/50 px-2.5 py-1 text-xs text-secondary disabled:opacity-50"
+          className={`${OUTLINE_SEAL_BTN_SM} ml-auto`}
         >
-          <span className="material-symbols-outlined text-sm">auto_awesome</span>
+          <span aria-hidden className="material-symbols-outlined text-sm">
+            {check.isPending ? 'hourglass_top' : 'auto_awesome'}
+          </span>
           {check.isPending ? '点拨中…' : 'AI 点拨'}
         </button>
+        {/* 收入笔记（压印次按钮） */}
         <button
+          type="button"
           onClick={() => saveNote.mutate()}
           disabled={!text.trim() || saveNote.isPending}
-          className="flex items-center gap-1 rounded border border-border px-2.5 py-1 text-xs text-muted-foreground disabled:opacity-50"
+          className={SECONDARY_BTN_SM}
         >
-          <span className="material-symbols-outlined text-sm">bookmark_add</span>
+          <span aria-hidden className="material-symbols-outlined text-sm">
+            {saveNote.isPending ? 'hourglass_top' : 'bookmark_add'}
+          </span>
           {saveNote.isPending ? '收纳中…' : '收入笔记'}
         </button>
       </div>
       {/* 点拨失败提示（草稿已改的话连失败态一并失效，不算数） */}
       {check.isError && submittedText === text && (
-        <p className="mt-2 text-xs text-destructive">点拨失败：{errMsg(check.error)}</p>
+        <p role="alert" className="mt-2 text-label-md text-destructive">
+          点拨失败：{errMsg(check.error)}
+        </p>
       )}
       {/* 收纳结果反馈 */}
-      {saveNote.isSuccess && <p className="mt-2 text-xs text-secondary">已收入手账笔记（词藏页可编辑）</p>}
+      {saveNote.isError && (
+        <p role="alert" className="mt-2 text-label-md text-destructive">
+          收入笔记失败：{errMsg(saveNote.error)}
+        </p>
+      )}
+      {saveNote.isSuccess && (
+        <p className="mt-2 text-label-md text-shell-bamboo">已收入手账笔记（词藏页可编辑）</p>
+      )}
       {/* 点拨结果：总评 + 逐条点评 + 搭配建议（只对仍匹配的草稿生效） */}
       {checkCurrent && (
-        <div className="mt-3 rounded-md bg-muted/40 p-3 text-xs">
-          <p className="text-sm">{checkCurrent.check.overall}</p>
+        /* 点拨面板（浅卡） */
+        <div className="mt-3 rounded-sm bg-surface-container-low p-3 text-body-sm">
+          {/* 总评 */}
+          <p className="text-body-md text-on-surface">{checkCurrent.check.overall}</p>
+          {/* 逐条点评 */}
           {checkCurrent.check.points.length > 0 && (
             <ul className="mt-2 flex flex-col gap-1">
               {checkCurrent.check.points.map((p, i) => (
+                /* 单条点评 */
                 <li key={i} className="flex gap-1.5">
                   {/* 点评图标：亮点竹青勾 / 待改朱砂叹 */}
-                  <span className={`material-symbols-outlined text-sm ${p.kind === 'good' ? 'text-secondary' : 'text-destructive'}`}>
+                  <span
+                    aria-hidden
+                    className={`material-symbols-outlined text-sm ${p.kind === 'good' ? 'text-shell-bamboo' : 'text-destructive'}`}
+                  >
                     {p.kind === 'good' ? 'check_circle' : 'error'}
                   </span>
-                  {p.text}
+                  {/* 点评正文 */}
+                  <span className="text-on-surface-variant">{p.text}</span>
                 </li>
               ))}
             </ul>
           )}
+          {/* 典雅搭配 */}
           {checkCurrent.check.collocations.length > 0 && (
-            <div className="mt-2 border-t border-border pt-2">
-              <p className="mb-1 text-[11px] text-ochre">典雅搭配</p>
+            <div className="mt-2 border-t border-surface-container-high pt-2">
+              {/* 小节标签 */}
+              <p className="mb-1 text-label-sm text-outline">典雅搭配</p>
+              {/* 搭配 chip 排 */}
               <div className="flex flex-wrap gap-1.5">
                 {checkCurrent.check.collocations.map((c, i) => (
-                  <span key={i} className="rounded-full bg-background px-2 py-0.5 font-serif">
+                  /* 搭配 chip（衬线） */
+                  <span key={i} className="rounded-sm bg-surface-container-lowest px-2 py-0.5 font-serif text-on-surface">
                     {c}
                   </span>
                 ))}
@@ -820,21 +945,30 @@ function QueuePlaceholder({
   empty: boolean;
 }) {
   if (queueError) {
-    return <p className="py-16 text-center text-sm text-destructive">复习队列装载失败：{errMsg(queueError)}</p>;
+    return (
+      /* 队列装载失败（带原因） */
+      <p className="py-16 text-center text-body-sm text-destructive">复习队列装载失败：{errMsg(queueError)}</p>
+    );
   }
   if (queueReady && empty) {
     return (
-      <div className="deckle rounded-md border border-dashed bg-card/50 py-14 text-center">
-        <p className="font-serif">暂无到期之词</p>
-        <p className="mt-1 text-xs text-muted-foreground">
+      /* 空态：首页空态惯用语（引导去词藏 / 复习） */
+      <section className="flex flex-col items-center justify-center rounded-[8px] border border-dashed border-outline-variant/60 bg-surface-container-lowest/50 px-6 py-16 text-center">
+        {/* 空态图标 */}
+        <span aria-hidden className="material-symbols-outlined mb-3 text-4xl text-outline">auto_stories</span>
+        {/* 空态标题 */}
+        <p className="font-serif text-lg text-on-surface">暂无到期之词</p>
+        {/* 空态引导（含复习内链） */}
+        <p className="mt-1 max-w-sm text-body-sm text-on-surface-variant">
           词藏空空如也 —— 去播放页点词收录，或到{' '}
-          <Link href="/review" className="underline underline-offset-2 hover:text-primary">
+          <Link href="/review" className="text-shell-bamboo transition-colors hover:text-on-surface">
             智能复习
           </Link>{' '}
           轮转牢记
         </p>
-      </div>
+      </section>
     );
   }
-  return <p className="py-16 text-center text-sm text-muted-foreground">装载中…</p>;
+  /* 装载中 */
+  return <p className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</p>;
 }

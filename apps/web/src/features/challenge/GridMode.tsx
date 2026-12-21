@@ -11,7 +11,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { extractWords, seededShuffle } from '@pinglc/core';
 import { api } from '@/lib/api';
 import type { CueDTO } from '@/lib/api';
-import { ChallengeShell, useChallengeRun } from './ChallengeShell';
+import { ChallengeShell, MODE_PRIMARY_BTN, MODE_SECONDARY_BTN, MODE_SKIP_BTN, useChallengeRun } from './ChallengeShell';
 
 /**
  * 九宫格玩法
@@ -76,6 +76,14 @@ export function GridMode({
     picked.length === words.length &&
     picked.every((ti, i) => (tiles[ti] ?? '').toLowerCase() === (words[i] ?? '').toLowerCase());
 
+  /** 拼装槽词块配色（不嵌套三元）：未判分 = 中性描边；判分后逐位对错（竹青 / 破红） */
+  const slotCls = (ti: number, pos: number): string => {
+    if (checked !== true) return 'border-surface-container-high text-on-surface';
+    return (tiles[ti] ?? '').toLowerCase() === (words[pos] ?? '').toLowerCase()
+      ? 'border-shell-bamboo text-shell-bamboo'
+      : 'border-destructive text-destructive';
+  };
+
   return (
     <ChallengeShell
       cues={cues}
@@ -87,71 +95,91 @@ export function GridMode({
       onRestart={run.restart}
     >
       {/* 中文提示（有译文时辅助理解） */}
-      {cue.textZh && <p className="text-sm text-muted-foreground">{cue.textZh}</p>}
+      {cue.textZh && <p className="text-body-sm text-on-surface-variant">{cue.textZh}</p>}
 
-      {/* 拼装槽 */}
-      <div className="deckle flex min-h-16 flex-wrap items-center gap-1.5 rounded-md border border-dashed bg-card p-3">
-        {picked.length === 0 && <span className="text-xs text-muted-foreground">按正确顺序点选下方词块…</span>}
+      {/* 拼装槽（虚线浅槽）：已选词序 */}
+      <div className="flex min-h-16 flex-wrap items-center gap-1.5 rounded-[8px] border border-dashed border-outline-variant/60 bg-surface-container-low p-3">
+        {/* 空槽引导 */}
+        {picked.length === 0 && (
+          <span className="text-body-sm text-on-surface-variant">按正确顺序点选下方词块…</span>
+        )}
         {picked.map((ti, pos) => (
+          /* 已选词块（判分前可点撤销；判分后逐位对错着色） */
           <button
             key={`${ti}-${pos}`}
+            type="button"
             disabled={checked !== null}
+            aria-label={`撤销第 ${pos + 1} 个词 ${tiles[ti] ?? ''}`}
             onClick={() => setPicked(picked.filter((_, p) => p !== pos))}
-            className={`deckle rounded border bg-background px-2.5 py-1.5 font-serif text-sm ${
-              checked === true ? ((tiles[ti] ?? '').toLowerCase() === (words[pos] ?? '').toLowerCase() ? 'border-secondary text-secondary' : 'border-destructive text-destructive') : ''
-            }`}
+            className={`rounded-sm border bg-surface-container-lowest px-2.5 py-1.5 font-serif text-body-sm shadow-sm ${slotCls(ti, pos)}`}
           >
             {tiles[ti]}
           </button>
         ))}
       </div>
 
-      {/* 词块池（移动 3 列网格，呼应「九宫格」） */}
+      {/* 词块池（移动 3 列网格，呼应「九宫格」）：白卡瓦片 */}
       <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-5">
         {tiles.map((w, ti) => (
+          /* 单个待选词块（已选 / 已判分禁用并减淡） */
           <button
             key={ti}
+            type="button"
             disabled={picked.includes(ti) || checked !== null}
             onClick={() => setPicked([...picked, ti])}
-            className="deckle rounded-md border bg-background py-2.5 text-center font-serif text-sm transition-colors hover:bg-accent disabled:opacity-25"
+            className="rounded-[8px] bg-surface-container-lowest py-2.5 text-center font-serif text-body-sm shadow-sm transition-shadow hover:shadow-md disabled:opacity-25"
           >
             {w}
           </button>
         ))}
       </div>
 
-      {/* 校验反馈与操作 */}
+      {/* 校验反馈（竹青 = 复原正确；破红 = 顺序有误） */}
       {checked !== null && (
-        <p className={`rounded-md p-3 text-sm ${checked ? 'bg-secondary/10 text-secondary' : 'bg-destructive/10 text-destructive'}`}>
+        <p
+          role="status"
+          className={`rounded-sm p-3 text-body-sm ${checked ? 'bg-shell-bamboo/10 text-shell-bamboo' : 'bg-destructive/10 text-destructive'}`}
+        >
           {checked ? '✓ 复原正确' : '× 顺序有误（红块处不对）——可重试，重试会降低本句得分'}
         </p>
       )}
+      {/* 操作排（三态早返回：未判分 / 已通过 / 未通过） */}
       <div className="flex gap-2">
         {checked === null ? (
+          /* 校验：词块选满才可点 */
           <button
+            type="button"
             onClick={() => setChecked(correct)}
             disabled={picked.length !== words.length}
-            className="flex-1 rounded-md bg-primary py-2.5 text-sm text-primary-foreground disabled:opacity-40"
+            className={`${MODE_PRIMARY_BTN} flex-1`}
           >
             校验（{picked.length}/{words.length}）
           </button>
         ) : checked ? (
-          <button onClick={() => nextSentence(Math.max(40, 100 - attempt * 20))} className="flex-1 rounded-md bg-primary py-2.5 text-sm text-primary-foreground">
+          /* 下一句：按重试次数递减得分 */
+          <button
+            type="button"
+            onClick={() => nextSentence(Math.max(40, 100 - attempt * 20))}
+            className={`${MODE_PRIMARY_BTN} flex-1`}
+          >
             下一句
           </button>
         ) : (
           <>
+            {/* 重试本句：清空重选并计一次重试 */}
             <button
+              type="button"
               onClick={() => {
                 setPicked([]);
                 setChecked(null);
                 setAttempt((a) => a + 1);
               }}
-              className="flex-1 rounded-md border border-border py-2.5 text-sm"
+              className={`${MODE_SECONDARY_BTN} flex-1`}
             >
               重试本句
             </button>
-            <button onClick={() => nextSentence(40)} className="rounded-md border border-border px-4 py-2.5 text-sm text-muted-foreground">
+            {/* 跳过：保底 40 分 */}
+            <button type="button" onClick={() => nextSentence(40)} className={MODE_SKIP_BTN}>
               跳过（40 分）
             </button>
           </>

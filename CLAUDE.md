@@ -54,7 +54,7 @@ pnpm monorepo，四个工作区：
 - **媒体流**：`/api/media/[materialId]` 必须保持 HTTP Range/206 语义（视频拖动依赖）；此类验证一律走 `next start`，不信 dev 代理。
 - **播放器时钟**：rAF 读 currentTime（不用 timeupdate）；循环回跳在 rAF tick 内完成。
 - **@pinglc/core 纪律**：不引 react/node 专属依赖，Expo 也要能直接消费。
-- **设计系统**：token 在 `apps/web/src/app/globals.css`（纸墨风：#FBF9F5 底 / #B91C1C 朱砂 / #3F6212 竹青 / #1E2022 浓墨 / 1px #E3DDD2 细线 / 4px 圆角 / 无投影）；语义色一律用 token（如 `bg-primary`），不写裸色值。
+- **设计系统**：token 在 `apps/web/src/app/globals.css`（案头壳稿冷灰——全站唯一页面色板：#F9F9FC 页底 / 白卡 + `shadow-sm` / #93000B `shell-seal` 主操作 / #456818 `shell-bamboo` 正向 / #8F6F6C `outline` 注脚；卡 8px 圆角、按钮 2px；shadcn 命名 token 为冷灰别名）；**页面配色与交互风格以首页为基准**（词汇表单源：`src/lib/ui-classes.ts` + `src/features/home/`）；语义色一律用 token（如 `bg-shell-seal`），不写裸色值。
 
 ### 数据层（apps/web）
 

@@ -3,28 +3,58 @@
 /**
  * 材料集详情页（需求 19 分页；设计稿 _13/_11）
  *
- * - 材料卡片：标题、状态（处理中/就绪/失败）、时长、句数/词数、来源类型
- * - 就绪材料点击进入精读播放；处理中显示内联进度（任务轮询）
- * - 移动材料：卡片动作行「移动到其他卷」，弹窗选目标卷（PATCH /api/materials/[id]
- *   的 collectionId 移动语义；媒体/波形/录音/研读进度随迁，处理中禁移）
- * - 分页控件（上一页/下一页）
- * - 编辑本卷：页头入口跳藏经阁 /library?edit=<id> 深链，由藏经阁弹窗编辑模式承载
- *   全部装帧表单（单一表单实现，避免两处维护）
- * - 删除本卷：页头删除入口（纸墨风确认弹窗 ConfirmDialog 交代级联后果后
+ * - 页头：与首页同款卷首抬头卡单源 CollectionHeader（面包屑 / 卷名题记 / 四徽记 /
+ *   修研总度缎带）；动作组三件——导入新材料到此集 / 编辑装帧（跳藏经阁
+ *   /library?edit=<id> 深链，由藏经阁弹窗编辑模式承载全部装帧表单——单一表单
+ *   实现，避免两处维护）/ 删除本卷
+ * - 材料行卡：与首页同款单源 MaterialRow（标题、研习状态、研读进度、处理中内联任务
+ *   轮询；就绪材料点击进入精读播放）；行尾给「移动到其他卷」
+ * - 移动材料：弹窗选目标卷（PATCH /api/materials/[id] 的 collectionId 移动语义；
+ *   媒体/波形/录音/研读进度随迁，处理中禁移；失败在弹窗内就地可见）
+ * - 分页控件：共享 Pagination（首页分段药丸同款；卷内位次跨页连续）
+ * - 删除本卷：页头删除入口（共享确认弹窗 ConfirmDialog 交代级联后果后
  *   物理删卷与卷内材料/媒体，成功后跳回藏经阁）
  */
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { use, useState } from 'react';
+import { useEffect, use, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, type Collection, type JobDTO, type MaterialListItem } from '@/lib/api';
+import { api, type Collection, type MaterialListItem } from '@/lib/api';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { SOURCE_META } from '@/lib/material-meta';
-import { fmtMs } from '@/lib/format';
-import { isJobActive } from '@/features/reading/useMaterialActions';
+import { Pagination } from '@/components/Pagination';
 import { MATERIAL_PAGE_DEFAULT } from '@/lib/limits';
 import { HOME_QUERY_KEY } from '@/features/home/query-keys';
+import { CollectionHeader } from '@/features/home/CollectionHeader';
+import { MaterialRow } from '@/features/home/MaterialRow';
+import type { HomeCollection, HomeData } from '@/features/home/types';
+
+/**
+ * 页头抬头卡数据：优先取首页聚合里的卷（带研读进度 / 句数 / 最近研习）；
+ * 聚合未含本卷（卷刚建尚未进聚合、或聚合失败）而卷详情已到时，用详情拼回退对象
+ * （进度 / 句数 / 研习时间未知记零），保证页头仍能渲染
+ * @param home   首页聚合数据（未到为 undefined）
+ * @param col    卷详情（未到为 undefined）
+ * @param id     路由卷 id
+ * @returns 抬头卡数据；两处都未到返回 null
+ */
+function headerCollection(home: HomeData | undefined, col: Collection | undefined, id: number): HomeCollection | null {
+  const fromHome = home?.collections.find((c) => c.id === id);
+  if (fromHome) return fromHome;
+  if (!col) return null;
+  return {
+    id: col.id,
+    name: col.name,
+    description: col.description,
+    cover: col.cover,
+    cefrLevel: col.cefrLevel,
+    materialCount: col.materialCount,
+    totalDurationMs: col.totalDurationMs,
+    sentenceCount: 0,
+    progressPct: 0,
+    lastStudiedAt: null,
+  };
+}
 
 /**
  * 材料集详情页
@@ -38,6 +68,13 @@ export default function CollectionDetailPage({ params }: { params: Promise<{ id:
   const [moving, setMoving] = useState<MaterialListItem | null>(null);
   const router = useRouter();
   const qc = useQueryClient();
+
+  /* 首页聚合（与导航壳共享缓存）：页头抬头卡取其中的卷聚合数据与续研书签 */
+  const home = useQuery({
+    queryKey: HOME_QUERY_KEY,
+    queryFn: () => api<HomeData>('/api/home'),
+    staleTime: 60_000,
+  });
 
   /* 集详情 */
   const detail = useQuery({
@@ -59,7 +96,8 @@ export default function CollectionDetailPage({ params }: { params: Promise<{ id:
   const materials = list.data?.materials ?? [];
 
   /* 移动材料（PATCH /api/materials/[id] 的 collectionId 移动语义）：
-   * 成功后失效材料列表/卷详情/藏经阁/首页/卷列表缓存（materialCount 等随之刷新） */
+   * 成功后失效材料列表/卷详情/藏经阁/首页/卷列表缓存（materialCount 等随之刷新）；
+   * 失败不关弹窗——移动失败必须可见（静默时用户以为已移走，切卷才发现材料还在） */
   const moveMaterial = useMutation({
     mutationFn: (v: { materialId: number; targetId: number }) =>
       api(`/api/materials/${v.materialId}`, {
@@ -76,9 +114,19 @@ export default function CollectionDetailPage({ params }: { params: Promise<{ id:
       void qc.invalidateQueries({ queryKey: HOME_QUERY_KEY });
       void qc.invalidateQueries({ queryKey: ['focus-materials'] });
     },
-    // 移动失败必须可见（静默时用户以为已移走，切卷才发现材料还在）
-    onError: (err) => alert(`移动失败：${err.message}`),
   });
+
+  /** 打开移动弹窗（先清掉上一次移动残留的失败态） */
+  const openMove = (m: MaterialListItem) => {
+    moveMaterial.reset();
+    setMoving(m);
+  };
+
+  /** 关闭移动弹窗（遮罩 / 取消 / Esc 共用路径；同样清掉失败态） */
+  const closeMove = () => {
+    moveMaterial.reset();
+    setMoving(null);
+  };
 
   /* 目标卷候选（弹窗打开才拉取，与导入页共用 ['collections'] 缓存） */
   const colsQuery = useQuery({
@@ -103,156 +151,140 @@ export default function CollectionDetailPage({ params }: { params: Promise<{ id:
   const [confirmOpen, setConfirmOpen] = useState(false);
   const col = detail.data?.collection;
 
+  /* 页头抬头卡数据与续研书签（书签不属本卷时不传，缎带显示未开卷注记） */
+  const headerCol = headerCollection(home.data, col, collectionId);
+  const resume = home.data?.resume?.collectionId === collectionId ? home.data.resume : null;
+
   /** 打开删除确认弹窗（级联后果与不可恢复在弹窗正文交代） */
   const confirmRemove = () => {
     setConfirmOpen(true);
   };
 
   return (
-    /* 页面容器 */
-    <div className="mx-auto w-full max-w-6xl px-5 py-6 md:px-12 md:py-10">
-      {/* 页头：返回 + 卷名 + 导入到本卷 */}
-      <header className="mb-6 flex items-center gap-3">
-        <Link href="/library" aria-label="返回藏经阁" className="flex size-9 items-center justify-center rounded-md text-muted-foreground hover:text-primary">
-          <span className="material-symbols-outlined">arrow_back</span>
-        </Link>
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate font-serif text-2xl">{detail.data?.collection.name ?? '…'}</h2>
-        </div>
-        <Link
-          href={`/import?collectionId=${collectionId}`}
-          className="flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground"
-        >
-          <span className="material-symbols-outlined text-lg">add</span>
-          导入
-        </Link>
-        {/* 编辑本卷：跳藏经阁深链自动打开编辑弹窗（表单在藏经阁页单处维护） */}
-        <Link
-          href={`/library?edit=${collectionId}`}
-          aria-label="编辑本卷"
-          title="编辑本卷"
-          className="flex size-9 shrink-0 items-center justify-center rounded-md border text-muted-foreground transition-colors hover:text-primary"
-        >
-          <span className="material-symbols-outlined text-lg">edit</span>
-        </Link>
-        {/* 删除本卷：confirm 确认级联后果（卷名未载入/删除进行中禁用） */}
-        <button
-          onClick={confirmRemove}
-          disabled={!detail.data || remove.isPending}
-          aria-label="删除本卷"
-          title="删除本卷"
-          className="flex size-9 shrink-0 items-center justify-center rounded-md border text-muted-foreground transition-colors hover:text-destructive disabled:opacity-40"
-        >
-          {/* 删除中换沙漏示忙（防误以为没点上重复点） */}
-          <span aria-hidden className="material-symbols-outlined text-lg">
-            {remove.isPending ? 'hourglass_empty' : 'delete'}
-          </span>
-        </button>
-      </header>
+    /* 页面容器：与首页同款冷灰页底；内容限宽列 6xl */
+    <div className="w-full bg-surface px-5 py-6 md:px-10 md:py-10 md:pb-16">
+      {/* 内容限宽列 */}
+      <div className="mx-auto w-full max-w-6xl">
+        {/* 卷详情装载失败（失败态与空卷分开呈现） */}
+        {detail.isError && (
+          <p role="alert" className="py-16 text-center text-body-sm text-destructive">
+            材料集装载失败：{detail.error.message}
+          </p>
+        )}
+        {/* 页头：卷首抬头卡（首页同款单源）+ 动作组 */}
+        {headerCol && (
+          <CollectionHeader
+            collection={headerCol}
+            resume={resume}
+            /* 动作组：导入新材料到此集（主）/ 编辑装帧（次）/ 删除本卷（危险描边） */
+            actions={
+              <>
+                {/* 导入新材料到此集（预选本卷） */}
+                <Link
+                  href={`/import?collectionId=${collectionId}`}
+                  className="flex items-center justify-center gap-1.5 rounded-sm bg-shell-seal px-4 py-2.5 text-label-md text-on-shell-seal shadow-sm transition-colors hover:bg-primary"
+                >
+                  <span aria-hidden className="material-symbols-outlined text-[18px]">add_box</span>
+                  导入新材料到此集
+                </Link>
+                {/* 编辑本卷：跳藏经阁深链自动打开编辑弹窗（表单在藏经阁页单处维护） */}
+                <Link
+                  href={`/library?edit=${collectionId}`}
+                  className="flex items-center justify-center gap-1.5 rounded-sm bg-surface-container px-4 py-2.5 text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
+                >
+                  <span aria-hidden className="material-symbols-outlined text-[18px]">checklist</span>
+                  编辑装帧
+                </Link>
+                {/* 删除本卷：共享确认弹窗确认级联后果（卷详情未载入 / 删除进行中禁用） */}
+                <button
+                  type="button"
+                  onClick={confirmRemove}
+                  disabled={!detail.data || remove.isPending}
+                  aria-label="删除本卷"
+                  title="删除本卷"
+                  className="flex items-center justify-center gap-1.5 rounded-sm border border-destructive/40 px-4 py-2.5 text-label-md text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-40"
+                >
+                  {/* 删除中换沙漏示忙（防误以为没点上重复点） */}
+                  <span aria-hidden className="material-symbols-outlined text-[18px]">
+                    {remove.isPending ? 'hourglass_empty' : 'delete_forever'}
+                  </span>
+                  删除本卷
+                </button>
+              </>
+            }
+          />
+        )}
+        {/* 页头数据未到（聚合与卷详情都未返回且未失败）：装载占位 */}
+        {!headerCol && !detail.isError && (
+          <p className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</p>
+        )}
 
-      {/* 材料列表 */}
-      {list.isLoading ? (
-        <p className="py-16 text-center text-sm text-muted-foreground">装载中…</p>
-      ) : list.isError ? (
-        /* 查询失败 ≠ 此卷尚空：落到空态会误报空卷 */
-        <p className="py-16 text-center text-sm text-destructive">材料装载失败：{list.error.message}</p>
-      ) : materials.length === 0 ? (
-        <div className="deckle rounded-md border border-dashed bg-card/50 px-6 py-16 text-center">
-          <p className="font-serif text-lg">此卷尚空</p>
-          <p className="mt-1 text-sm text-muted-foreground">导入音视频、文本或链接，开始研习。</p>
-        </div>
-      ) : (
-        <section className="flex flex-col gap-3">
-          {materials.map((m) => (
-            <MaterialCard key={m.id} material={m} onMove={() => setMoving(m)} />
-          ))}
-        </section>
-      )}
+        {/* 材料列表：装载 / 失败 / 空卷 三态分离；有数据为首页同款行卡 */}
+        {list.isLoading ? (
+          <p className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</p>
+        ) : list.isError ? (
+          /* 查询失败 ≠ 此卷尚空：落到空态会误报空卷 */
+          <p role="alert" className="py-16 text-center text-body-sm text-destructive">
+            材料装载失败：{list.error.message}
+          </p>
+        ) : materials.length === 0 ? (
+          /* 空卷：虚线空态卡 + 导入入口 */
+          <section className="flex flex-col items-center justify-center rounded-[8px] border border-dashed border-outline-variant/60 bg-surface-container-lowest/50 px-6 py-16 text-center">
+            {/* 空态图标 */}
+            <span aria-hidden className="material-symbols-outlined mb-3 text-4xl text-outline">import_contacts</span>
+            {/* 空态标题 */}
+            <p className="font-serif text-lg text-on-surface">此卷尚空</p>
+            {/* 空态引导 */}
+            <p className="mt-1 max-w-sm text-body-sm text-on-surface-variant">导入音视频、文本或链接，开始研习。</p>
+            {/* 空态动作：导入新材料到此集 */}
+            <Link
+              href={`/import?collectionId=${collectionId}`}
+              className="mt-5 flex items-center justify-center gap-1.5 rounded-sm bg-shell-seal px-4 py-2 text-title-sm text-on-shell-seal shadow-sm transition-colors hover:bg-primary"
+            >
+              <span aria-hidden className="material-symbols-outlined text-[18px]">add_box</span>
+              导入新材料到此集
+            </Link>
+          </section>
+        ) : (
+          <section className="flex flex-col gap-3">
+            {materials.map((m, i) => (
+              /* 单篇材料行卡（卷内位次跨页连续；行尾给移动到其他卷，处理中禁移） */
+              <MaterialRow
+                key={m.id}
+                m={m}
+                index={(page - 1) * MATERIAL_PAGE_DEFAULT + i}
+                onMove={() => openMove(m)}
+                moveDisabled={m.subtitleStatus === 'processing'}
+                moving={moving?.id === m.id && moveMaterial.isPending}
+              />
+            ))}
+          </section>
+        )}
 
-      {/* 移动材料弹窗：点遮罩/取消关闭；逐卷点选即提交（进行中禁点防重复提交） */}
+        {/* 分页控件（共享分段药丸；单页自动隐藏） */}
+        <Pagination
+          page={page}
+          totalPages={list.data?.totalPages ?? 1}
+          onChange={setPage}
+          label="卷内材料分页"
+        />
+      </div>
+
+      {/* 移动材料弹窗：点遮罩/取消/Esc 关闭；逐卷点选即提交（进行中封路防重复提交） */}
       {moving && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-5"
-          onClick={() => setMoving(null)}
-        >
-          {/* 弹窗主体：阻断冒泡避免点内容误关 */}
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`移动材料「${moving.title}」`}
-            className="deckle w-full max-w-sm rounded-md border bg-card p-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="truncate font-serif text-lg">移动「{moving.title}」</h3>
-            <p className="mt-1 text-xs text-muted-foreground">
-              选择目标卷：媒体、跟读录音与研读进度随材料一并迁移；处理中的材料暂不可移动。
-            </p>
-            <div className="mt-4 flex max-h-72 flex-col gap-1 overflow-y-auto">
-              {colsQuery.isLoading ? (
-                <p className="py-6 text-center text-sm text-muted-foreground">装载中…</p>
-              ) : colsQuery.isError ? (
-                /* 装载失败 ≠ 空库：如实报错，否则用户被误导去藏经阁立卷 */
-                <p className="py-6 text-center text-sm text-destructive">
-                  目标卷列表装载失败：{colsQuery.error.message}
-                </p>
-              ) : moveTargets.length === 0 ? (
-                <p className="py-6 text-center text-sm text-muted-foreground">
-                  库中暂无其他卷，先去藏经阁立卷。
-                </p>
-              ) : (
-                moveTargets.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    disabled={moveMaterial.isPending}
-                    onClick={() => moveMaterial.mutate({ materialId: moving.id, targetId: c.id })}
-                    className="deckle flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-left text-sm transition-colors hover:bg-accent/60 disabled:opacity-50"
-                  >
-                    <span className="truncate">{c.name}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {c.materialCount} 篇
-                    </span>
-                  </button>
-                ))
-              )}
-            </div>
-            <div className="mt-4 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setMoving(null)}
-                className="deckle rounded-md border px-4 py-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-              >
-                取消
-              </button>
-            </div>
-          </div>
-        </div>
+        <MoveDialog
+          moving={moving}
+          loading={colsQuery.isLoading}
+          loadError={colsQuery.isError ? colsQuery.error.message : null}
+          targets={moveTargets}
+          pending={moveMaterial.isPending}
+          moveError={moveMaterial.isError ? moveMaterial.error.message : null}
+          onPick={(targetId) => moveMaterial.mutate({ materialId: moving.id, targetId })}
+          onClose={closeMove}
+        />
       )}
 
-      {/* 分页控件 */}
-      {(list.data?.totalPages ?? 1) > 1 && (
-        <div className="mt-6 flex items-center justify-center gap-4 text-sm">
-          <button
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page <= 1}
-            className="deckle rounded-md border px-3 py-1.5 disabled:opacity-40"
-          >
-            上一页
-          </button>
-          <span className="text-muted-foreground">
-            {page} / {list.data?.totalPages}
-          </span>
-          <button
-            onClick={() => setPage((p) => Math.min(list.data?.totalPages ?? 1, p + 1))}
-            disabled={page >= (list.data?.totalPages ?? 1)}
-            className="deckle rounded-md border px-3 py-1.5 disabled:opacity-40"
-          >
-            下一页
-          </button>
-        </div>
-      )}
-
-      {/* 删除确认弹窗（纸墨风共享 ConfirmDialog，替代原生 confirm）：与藏经阁删除
+      {/* 删除确认弹窗（共享 ConfirmDialog，替代原生 confirm）：与藏经阁删除
           入口同一弹窗同一文案口径；成功后跳回藏经阁，失败保持打开可取消/重试 */}
       <ConfirmDialog
         open={confirmOpen && col !== undefined}
@@ -269,14 +301,16 @@ export default function CollectionDetailPage({ params }: { params: Promise<{ id:
         }}
         body={
           <>
+            {/* 删除对象 */}
             <p>
               将删除材料集
               <span className="mx-1 font-serif text-title-sm font-bold text-on-surface">
                 「{col?.name ?? ''}」
               </span>
             </p>
+            {/* 级联后果（卷内有材料才显示） */}
             {(col?.materialCount ?? 0) > 0 && (
-              <p className="mt-2 rounded-sm bg-muted px-3 py-2">
+              <p className="mt-2 rounded-sm bg-surface-container-low px-3 py-2">
                 卷内 {col?.materialCount} 篇材料，字幕与媒体文件将一并永久删除，
                 <span className="font-semibold text-destructive">不可恢复</span>。
               </p>
@@ -288,112 +322,162 @@ export default function CollectionDetailPage({ params }: { params: Promise<{ id:
   );
 }
 
-/**
- * 单张材料卡（含处理中进度与移动入口）
- * @param props.material 材料条目
- * @param props.onMove 移动入口回调（弹窗在父层承载，confirm 语义移动无破坏性故免确认）
- */
-function MaterialCard({ material, onMove }: { material: MaterialListItem; onMove: () => void }) {
-  /* 处理中：轮询该材料的活跃任务拿进度文案 */
-  const jobs = useQuery({
-    queryKey: ['jobs', material.id],
-    queryFn: () => api<{ jobs: JobDTO[] }>(`/api/jobs?materialId=${material.id}`),
-    enabled: material.subtitleStatus === 'processing',
-    refetchInterval: 2000,
-  });
-  const job = jobs.data?.jobs.find(isJobActive);
-  const meta = SOURCE_META[material.sourceType] ?? SOURCE_META.audio!;
-  /* 处理中禁移：进行中任务以绝对路径写产物，迁移会散落旧路径（服务端 409 同口径） */
-  const processing = material.subtitleStatus === 'processing';
+/** 移动材料弹窗属性 */
+interface MoveDialogProps {
+  /** 待移动材料（弹窗挂载期间非空） */
+  moving: MaterialListItem;
+  /** 目标卷清单装载中 */
+  loading: boolean;
+  /** 目标卷清单装载失败原因（null = 未失败） */
+  loadError: string | null;
+  /** 可选目标卷（已排除本卷） */
+  targets: Collection[];
+  /** 移动请求进行中（封死全部关闭路径，防请求未定弹窗先飞） */
+  pending: boolean;
+  /** 移动失败原因（null = 未失败；弹窗保持打开可重选目标或取消） */
+  moveError: string | null;
+  /** 点选目标卷（提交移动） */
+  onPick: (targetId: number) => void;
+  /** 关闭弹窗（遮罩 / 取消 / Esc 共用路径） */
+  onClose: () => void;
+}
 
-  const ready = material.subtitleStatus === 'ready';
-  const body = (
-    <>
-      {/* 状态角标 */}
-      <span
-        className={`rounded-full px-2 py-0.5 text-[10px] ${
-          ready
-            ? 'bg-secondary/10 text-secondary'
-            : material.subtitleStatus === 'processing'
-              ? 'bg-primary/10 text-primary'
-              : material.subtitleStatus === 'failed'
-                ? 'bg-destructive/10 text-destructive'
-                : 'bg-muted text-muted-foreground'
-        }`}
-      >
-        {ready ? '可研习' : material.subtitleStatus === 'processing' ? '生成中' : material.subtitleStatus === 'failed' ? '失败' : '待处理'}
-      </span>
-    </>
-  );
+/**
+ * 移动材料弹窗（表单/选择类弹窗骨架：遮罩 + 白卡）：挂载即开、卸载即关；
+ * 打开聚焦取消钮（键盘落点在安全侧），Esc 关闭，关闭还原焦点到触发钮
+ * @param props 见 MoveDialogProps
+ */
+function MoveDialog({
+  moving,
+  loading,
+  loadError,
+  targets,
+  pending,
+  moveError,
+  onPick,
+  onClose,
+}: MoveDialogProps) {
+  /* 取消钮引用：打开时聚焦 */
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  /* 打开前的焦点元素：关闭时还原（触发钮已卸载则略过） */
+  const openerRef = useRef<HTMLElement | null>(null);
+  /* 最新值经 ref 入监听闭包（生命周期 effect 依赖为空，不受父层重渲染影响） */
+  const pendingRef = useRef(pending);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    pendingRef.current = pending;
+    onCloseRef.current = onClose;
+  });
+
+  /* 挂载：记下触发钮并聚焦取消钮，监听 Esc（移动进行中封路）；卸载：还原焦点 */
+  useEffect(() => {
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    cancelRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !pendingRef.current) onCloseRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      const target = openerRef.current;
+      if (target?.isConnected) target.focus();
+    };
+  }, []);
 
   return (
-    /* 卡片：可点击（就绪→播放页；其他→提示行内状态） */
-    <div className="deckle rounded-md border bg-card p-4">
-      <div className="flex items-start gap-3">
-        {/* 来源类型图标块 */}
-        <div className="deckle flex size-11 shrink-0 items-center justify-center rounded-md border bg-background">
-          <span className="material-symbols-outlined text-xl text-ochre">{meta.icon}</span>
-        </div>
-        {/* 主体信息 */}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <h3 className="truncate font-serif text-base">{material.title}</h3>
-            <span className="ml-auto shrink-0">{body}</span>
+    /* 遮罩层：浓墨半透（scrim token），点空白处关闭（进行中封路） */
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`移动材料「${moving.title}」`}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-5"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !pending) onClose();
+      }}
+    >
+      {/* 弹窗卡：白纸卡 + 8px 圆角 + 重投影 */}
+      <div className="w-full max-w-sm rounded-[8px] bg-surface-container-lowest p-5 shadow-lg">
+        {/* 头行：小印 + 标题 + 关闭钮 */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2">
+            {/* 小印（深朱底） */}
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-sm bg-shell-seal text-on-shell-seal">
+              <span aria-hidden className="material-symbols-outlined text-base">drive_file_move</span>
+            </span>
+            {/* 标题（材料名可长，单行截断） */}
+            <h3 className="truncate text-title-sm text-on-surface">移动「{moving.title}」</h3>
           </div>
-          <p className="mt-1 flex flex-wrap gap-3 text-xs text-muted-foreground">
-            <span>{meta.label}</span>
-            <span>{fmtMs(material.mediaDurationMs)}</span>
-            {material.sentenceCount != null && <span>{material.sentenceCount} 句</span>}
-            {material.uniqueWordCount != null && <span>{material.uniqueWordCount} 词</span>}
+          {/* 关闭钮 */}
+          <button
+            type="button"
+            aria-label="关闭"
+            onClick={onClose}
+            disabled={pending}
+            className="p-1 text-on-surface-variant transition-colors hover:text-on-surface disabled:opacity-50"
+          >
+            <span aria-hidden className="material-symbols-outlined text-xl">close</span>
+          </button>
+        </div>
+
+        {/* 说明 */}
+        <p className="mt-3 text-body-sm leading-relaxed text-on-surface-variant">
+          选择目标卷：媒体、跟读录音与研读进度随材料一并迁移；处理中的材料暂不可移动。
+        </p>
+
+        {/* 移动失败原因（弹窗保持打开，可重选目标或取消） */}
+        {moveError && (
+          <p
+            role="alert"
+            className="mt-2 rounded-sm border border-destructive/40 bg-destructive/5 p-3 text-body-sm text-destructive"
+          >
+            移动失败：{moveError}
           </p>
-          {/* 处理中：内联进度条 */}
-          {material.subtitleStatus === 'processing' && (
-            <div className="mt-2">
-              <div className="flex justify-between text-[11px] text-ochre">
-                <span>{job?.message ?? '排队中…'}</span>
-                {job && <span>{Math.round(job.progress * 100)}%</span>}
-              </div>
-              <div className="mt-1 h-1 overflow-hidden rounded-full bg-border">
-                <div
-                  className="h-full bg-primary transition-all duration-500"
-                  style={{ width: `${Math.max(3, (job?.progress ?? 0) * 100)}%` }}
-                />
-              </div>
-            </div>
+        )}
+
+        {/* 目标卷清单：装载 / 失败 / 无其他卷 三态 */}
+        <div className="mt-4 flex max-h-72 flex-col gap-1 overflow-y-auto">
+          {loading ? (
+            <p className="py-6 text-center text-body-sm text-on-surface-variant">装载中…</p>
+          ) : loadError ? (
+            /* 装载失败 ≠ 空库：如实报错，否则用户被误导去藏经阁立卷 */
+            <p role="alert" className="py-6 text-center text-body-sm text-destructive">
+              目标卷列表装载失败：{loadError}
+            </p>
+          ) : targets.length === 0 ? (
+            <p className="py-6 text-center text-body-sm text-on-surface-variant">
+              库中暂无其他卷，先去藏经阁立卷。
+            </p>
+          ) : (
+            targets.map((c) => (
+              /* 单个目标卷行（点选即提交移动；进行中禁点） */
+              <button
+                key={c.id}
+                type="button"
+                disabled={pending}
+                onClick={() => onPick(c.id)}
+                className="flex items-center justify-between gap-2 rounded-sm bg-surface-container-low px-3 py-2 text-left text-body-sm text-on-surface transition-colors hover:bg-surface-container disabled:opacity-50"
+              >
+                {/* 卷名 */}
+                <span className="truncate">{c.name}</span>
+                {/* 篇数注 */}
+                <span className="shrink-0 text-label-sm text-outline">{c.materialCount} 篇</span>
+              </button>
+            ))
           )}
         </div>
-      </div>
-      {/* 动作行：主入口（就绪→精读 / 失败→原因）+ 移动到其他卷 */}
-      <div className="mt-3 flex items-stretch gap-2">
-        {ready ? (
-          <Link
-            href={`/material/${material.id}`}
-            className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary py-2 text-sm text-primary-foreground transition-colors hover:bg-primary-hover"
+
+        {/* 底部：取消 */}
+        <div className="mt-4 flex justify-end">
+          <button
+            ref={cancelRef}
+            type="button"
+            onClick={onClose}
+            disabled={pending}
+            className="flex items-center gap-1.5 rounded-sm bg-surface-container px-4 py-2.5 text-label-md text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40"
           >
-            <span className="material-symbols-outlined text-lg">auto_stories</span>
-            进入精读
-          </Link>
-        ) : material.subtitleStatus === 'failed' ? (
-          <Link
-            href={`/material/${material.id}`}
-            className="flex flex-1 items-center justify-center rounded-md border border-destructive/40 py-2 text-center text-sm text-destructive transition-colors hover:bg-destructive/5"
-          >
-            查看失败原因
-          </Link>
-        ) : null}
-        {/* 移动：弹窗选目标卷；处理中禁用并注明原因 */}
-        <button
-          type="button"
-          onClick={onMove}
-          disabled={processing}
-          aria-label={`移动「${material.title}」到其他卷`}
-          title={processing ? '字幕处理中，暂不能移动' : '移动到其他卷'}
-          className="deckle flex size-10 shrink-0 items-center justify-center rounded-md border text-muted-foreground transition-colors hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <span aria-hidden className="material-symbols-outlined text-lg">
-            drive_file_move
-          </span>
-        </button>
+            取消
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * 纸墨风确认弹窗（共享）—— 替代原生 confirm() 的统一确认 UI
+ * 确认弹窗（共享，案头冷灰配色）—— 替代原生 confirm() 的统一确认 UI
  *
  * 首个使用场景：删除材料集（藏经阁卷卡 + 集详情页页头 + 案头今研移出材料）。
  * 版式沿用立卷弹窗骨架（bg-scrim 浓墨遮罩 + 白纸卡 rounded-[8px] + 深朱小印头行）；
@@ -185,16 +185,17 @@ export function ConfirmDialog({
               if (!pending) onClose();
             }}
             disabled={pending}
-            className="rounded-sm border bg-surface-container px-4 py-2 text-title-sm text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-50"
+            className="rounded-sm bg-surface-container px-4 py-2 text-title-sm text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-50"
           >
             取消
           </button>
+          {/* 确认钮：危险操作染破坏性朱砂，中性确认用深朱印泥（首页主按钮同色） */}
           <button
             type="button"
             onClick={onConfirm}
             disabled={pending}
             className={`flex items-center gap-1.5 rounded-sm px-4 py-2 text-title-sm text-on-shell-seal transition-colors hover:bg-primary-hover disabled:opacity-50 ${
-              destructive ? 'bg-destructive' : 'bg-primary'
+              destructive ? 'bg-destructive' : 'bg-shell-seal'
             }`}
           >
             {/* 删除中换沙漏示忙（防误以为没点上重复点，与卷卡删除钮同一隐喻） */}

@@ -5,13 +5,13 @@
  *
  * - 听原文：单句播放（到句尾自停）
  * - 录音：MediaRecorder（安全上下文约束与权限错误就地提示）
- * - 播放录音：录制后即时回放 + 历史录音列表（可播放/删除）
- * - 跟读评分在 M3 里程碑接入（对齐引擎）
+ * - 播放录音：录制后即时回放 + 历史录音列表（可播放/删除；删除走共享确认弹窗）
  */
 
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePlayer } from '@/features/player/store';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { playSentenceOnce } from './playUtils';
 import { useRecorder } from './useRecorder';
 import { api } from '@/lib/api';
@@ -97,10 +97,14 @@ export function ShadowingTab({ cues }: { cues: CueDTO[] }) {
     enabled: !!cue,
   });
 
-  /* 删除录音 */
+  /* 删除录音（确认弹窗开着时 deletingId 非空；失败经弹窗 error 槽就地展示） */
+  const [deletingId, setDeletingId] = useState<number | null>(null);
   const remove = useMutation({
     mutationFn: (id: number) => api(`/api/recordings/${id}`, { method: 'DELETE' }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['recordings', cue?.id] }),
+    onSuccess: () => {
+      setDeletingId(null);
+      void qc.invalidateQueries({ queryKey: ['recordings', cue?.id] });
+    },
   });
 
   /* 播放历史录音 */
@@ -130,7 +134,7 @@ export function ShadowingTab({ cues }: { cues: CueDTO[] }) {
       </div>
 
       {/* 句导航 */}
-      <div className="flex items-center gap-2 text-sm">
+      <div className="flex items-center gap-2 text-label-md">
         <button onClick={() => setIndex(Math.max(0, index - 1))} disabled={index === 0} className="rounded-sm bg-surface-container px-3 py-1.5 text-label-md text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40">
           ‹ 上一句
         </button>
@@ -182,7 +186,7 @@ export function ShadowingTab({ cues }: { cues: CueDTO[] }) {
           disabled={!lastBlobUrl && !list.data?.recordings.length}
           className="flex flex-col items-center gap-1 rounded-[8px] bg-surface-container-lowest py-4 text-body-sm text-on-surface shadow-sm transition-shadow hover:shadow-md disabled:opacity-40"
         >
-          <span className="material-symbols-outlined text-2xl text-secondary">play_circle</span>
+          <span className="material-symbols-outlined text-2xl text-shell-bamboo">play_circle</span>
           听录音
         </button>
       </div>
@@ -210,14 +214,15 @@ export function ShadowingTab({ cues }: { cues: CueDTO[] }) {
                   {new Date(r.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
                 </span>
                 <span className="text-outline">{r.durationMs ? `${(r.durationMs / 1000).toFixed(1)}s` : '—'}</span>
-                <button onClick={() => playRecording(r.id)} className="ml-auto flex items-center gap-1 text-secondary">
+                <button onClick={() => playRecording(r.id)} className="ml-auto flex items-center gap-1 text-shell-bamboo transition-colors hover:text-on-surface">
                   <span className="material-symbols-outlined text-base">play_arrow</span>
                   播放
                 </button>
+                {/* 删除录音：先弹共享确认弹窗（不可恢复） */}
                 <button
-                  onClick={() => remove.mutate(r.id)}
+                  onClick={() => setDeletingId(r.id)}
                   aria-label="删除录音"
-                  className="text-on-surface-variant transition-colors hover:text-destructive"
+                  className="flex items-center text-on-surface-variant transition-colors hover:text-destructive"
                 >
                   <span className="material-symbols-outlined text-base">delete</span>
                 </button>
@@ -230,6 +235,25 @@ export function ShadowingTab({ cues }: { cues: CueDTO[] }) {
       <p className="text-label-sm leading-relaxed text-on-surface-variant">
         跟读评分（发音对齐打分）将在 M3 里程碑随闯关模式一起交付。
       </p>
+
+      {/* 删除录音确认（共享确认弹窗；进行中封路，失败就地展示） */}
+      <ConfirmDialog
+        open={deletingId !== null}
+        title="删除录音"
+        icon="delete"
+        destructive
+        pending={remove.isPending}
+        error={remove.isError ? remove.error.message : null}
+        confirmLabel="确认删除"
+        onConfirm={() => {
+          if (deletingId !== null) remove.mutate(deletingId);
+        }}
+        onClose={() => {
+          setDeletingId(null);
+          remove.reset();
+        }}
+        body="删除这条跟读录音？不可恢复。"
+      />
     </div>
   );
 }

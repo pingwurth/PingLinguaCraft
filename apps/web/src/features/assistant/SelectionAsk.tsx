@@ -62,13 +62,14 @@ export function SelectionAsk() {
         window.getSelection()?.removeAllRanges();
         setSelection(null);
       }}
-      className="fixed z-[45] flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs text-primary-foreground"
+      className="fixed z-[45] flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-sm bg-shell-seal px-3 py-1.5 text-label-md text-on-shell-seal shadow-panel"
       style={{
         left: Math.min(Math.max(selection.x, 70), window.innerWidth - 70),
         top: Math.max(selection.y - 8, 40),
       }}
     >
-      <span className="material-symbols-outlined text-sm">format_quote</span>
+      {/* 引号图标（纯装饰） */}
+      <span aria-hidden className="material-symbols-outlined text-sm">format_quote</span>
       问侍读
     </button>
   );

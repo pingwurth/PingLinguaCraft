@@ -2,19 +2,51 @@
 
 /**
  * 闯关玩法公共外壳：进度条 + 逐句推进 + 完成结算（六玩法共用）
+ *
+ * 同文件收口六玩法共用的按钮类串（主 / 次 / 跳过 / 白卡动作钮）与逐词判分着色——
+ * 六个玩法各写一份会随调色漂移。视觉为案头壳稿冷灰词汇，与首页同构。
  */
 
 import { useState } from 'react';
+import type { WordDiffStatus } from '@pinglc/core';
 import type { CueDTO } from '@/lib/api';
+
+/** 玩法主按钮类串（深朱实底：校验 / 下一句 / 交 AI 批阅） */
+export const MODE_PRIMARY_BTN =
+  'flex items-center justify-center gap-2 rounded-sm bg-shell-seal py-2.5 text-label-md text-on-shell-seal shadow-sm transition-colors hover:bg-primary disabled:opacity-40';
+
+/** 玩法次按钮类串（压印底：重试本句 / 再背一次） */
+export const MODE_SECONDARY_BTN =
+  'flex items-center justify-center gap-2 rounded-sm bg-surface-container py-2.5 text-label-md text-on-surface transition-colors hover:bg-surface-container-high';
+
+/** 玩法「跳过」钮类串（赭褐描边：保底得分类动作） */
+export const MODE_SKIP_BTN =
+  'flex items-center justify-center rounded-sm border border-ochre/50 px-4 py-2.5 text-label-md text-ochre transition-colors hover:bg-ochre/10';
+
+/** 玩法「听 / 看」动作钮类串（白卡：听本句 / 先听原句——整卡可点，悬停加深投影） */
+export const MODE_CARD_BTN =
+  'flex items-center justify-center gap-2 rounded-[8px] bg-surface-container-lowest py-3.5 text-body-sm font-medium text-on-surface shadow-sm transition-shadow hover:shadow-md disabled:opacity-40';
+
+/**
+ * 逐词判分着色（听写 / 背诵玩法共用；早返回不嵌套三元）
+ * @param status 词级判分状态
+ */
+export function diffTone(status: WordDiffStatus): string {
+  if (status === 'correct') return 'text-shell-bamboo';
+  if (status === 'typo') return 'text-ochre';
+  return 'text-destructive';
+}
 
 /**
  * 玩法外壳组件
- * @param props.cues 句段列表
- * @param props.title 玩法名
- * @param props.total 总关数（句数）
- * @param props.current 当前句下标
- * @param props.children 玩法体（当前句交互）
- * @param props.onAdvance 下一句（传得分明细由玩法自行累计）
+ * @param props.cues      句段列表（总句数 = 总关数）
+ * @param props.title     玩法名（运行态页面的主标题）
+ * @param props.current   当前句下标
+ * @param props.onExit    退出玩法回调（结算页「返回关卡」）
+ * @param props.children  玩法体（当前句交互）
+ * @param props.finished  本轮是否已通关（true 渲染结算卡）
+ * @param props.finalScore 结算总成绩（null 显示占位）
+ * @param props.onRestart 再来一轮回调
  */
 export function ChallengeShell({
   cues,
@@ -41,30 +73,43 @@ export function ChallengeShell({
     <div className="flex flex-col gap-4">
       {/* 头部：玩法名 + 进度 */}
       <div className="flex items-center gap-3">
-        <h3 className="font-serif text-lg">{title}</h3>
-        <span className="ml-auto text-xs text-ochre">
+        {/* 玩法名（运行态页面的主标题） */}
+        <h1 className="font-serif text-headline-sm text-on-surface">{title}</h1>
+        {/* 句进度计数 */}
+        <span className="ml-auto text-label-md tabular-nums text-outline">
           {Math.min(current + 1, total)} / {total} 句
         </span>
       </div>
-      {/* 进度条 */}
-      <div className="h-1.5 overflow-hidden rounded-full bg-border">
+      {/* 进度条（最高阶容器槽 + 深朱填充） */}
+      <div className="h-1.5 overflow-hidden rounded-full bg-surface-container-highest">
         <div
-          className="h-full bg-primary transition-all duration-300"
+          className="h-full bg-shell-seal transition-all duration-300"
           style={{ width: `${(Math.min(current, total) / Math.max(1, total)) * 100}%` }}
         />
       </div>
 
       {/* 玩法体 / 结算 */}
       {finished ? (
-        <div className="deckle flex flex-col items-center rounded-md border bg-card px-6 py-12 text-center">
-          <span className="material-symbols-outlined mb-2 text-4xl text-secondary">military_tech</span>
-          <p className="font-serif text-2xl">通关！</p>
-          <p className="mt-2 text-sm text-ochre">总成绩 {finalScore ?? '—'} 分</p>
+        /* 结算卡（白卡居中） */
+        <div className="flex flex-col items-center rounded-[8px] bg-surface-container-lowest px-6 py-12 text-center shadow-sm">
+          {/* 通关徽记（竹青 = 已完成） */}
+          <span aria-hidden className="material-symbols-outlined mb-2 text-4xl text-shell-bamboo">
+            military_tech
+          </span>
+          {/* 结算标题 */}
+          <p className="font-serif text-headline-md text-on-surface">通关！</p>
+          {/* 总成绩 */}
+          <p className="mt-2 text-body-sm text-on-surface-variant">总成绩 {finalScore ?? '—'} 分</p>
+          {/* 结算动作组 */}
           <div className="mt-5 flex gap-3">
-            <button onClick={onRestart} className="rounded-md border border-border px-5 py-2 text-sm">
+            {/* 再来一轮：次按钮 */}
+            <button type="button" onClick={onRestart} className={`${MODE_SECONDARY_BTN} px-5`}>
+              <span aria-hidden className="material-symbols-outlined text-lg">restart_alt</span>
               再来一轮
             </button>
-            <button onClick={onExit} className="rounded-md bg-primary px-5 py-2 text-sm text-primary-foreground">
+            {/* 返回关卡：主按钮 */}
+            <button type="button" onClick={onExit} className={`${MODE_PRIMARY_BTN} px-5`}>
+              <span aria-hidden className="material-symbols-outlined text-lg">check</span>
               返回关卡
             </button>
           </div>

@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MarkdownView } from '@/components/MarkdownView';
 import { api } from '@/lib/api';
+import { INPUT_CLS, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 import { useAssistant } from './AssistantContext';
 
 /** 消息形态 */
@@ -54,11 +55,11 @@ function AssistantBall() {
     <button
       onClick={() => setOpen(true)}
       aria-label="问侍读"
-      className="fixed bottom-[calc(env(safe-area-inset-bottom)+5rem)] right-4 z-40 flex size-14 flex-col items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform active:scale-95 md:bottom-6 md:size-16"
+      className="fixed bottom-[calc(env(safe-area-inset-bottom)+5rem)] right-4 z-40 flex size-14 flex-col items-center justify-center rounded-full bg-shell-seal text-on-shell-seal shadow-lg transition-transform active:scale-95 md:bottom-6 md:size-16"
     >
       {/* 印章「问」字意象 */}
       <span className="font-serif text-lg leading-none md:text-xl">问</span>
-      <span className="mt-0.5 text-[9px] leading-none opacity-80">侍读</span>
+      <span className="mt-0.5 text-label-sm leading-none opacity-80">侍读</span>
     </button>
   );
 }
@@ -242,53 +243,82 @@ function AssistantDrawer() {
     <div className="fixed inset-0 z-50" onClick={() => setOpen(false)}>
       {/* 抽屉主体：移动底部 / 桌面右侧 */}
       <div
-        className={`deckle absolute flex flex-col border bg-background ${
-          'inset-x-0 bottom-0 h-[90dvh] rounded-t-xl' /* 需求 15：移动 90% 屏高 */
-        } max-md:pb-safe md:inset-y-0 md:right-0 md:left-auto md:h-dvh md:w-px md:rounded-none md:border-l-2 md:border-r-0 md:border-t-0 md:border-b-0`}
+        className={`absolute flex flex-col bg-surface shadow-panel ${
+          'inset-x-0 bottom-0 h-[90dvh] rounded-t-[8px]' /* 需求 15：移动 90% 屏高 */
+        } max-md:pb-safe md:inset-y-0 md:right-0 md:left-auto md:h-dvh md:w-px`}
         style={isDesktop ? { width: drawerWidth } : undefined}
         onClick={(e) => e.stopPropagation()}
       >
         {/* 桌面拖宽把手 */}
         <div
-          className="absolute inset-y-0 left-0 hidden w-1.5 cursor-col-resize bg-transparent hover:bg-primary/20 md:block"
+          className="absolute inset-y-0 left-0 hidden w-1.5 cursor-col-resize bg-transparent hover:bg-shell-seal/20 md:block"
           onPointerDown={(e) => {
             e.preventDefault();
             resizeRef.current = { startX: e.clientX, startW: drawerWidth };
           }}
         />
         {/* 头部：标题 + 会话操作 */}
-        <header className="flex items-center gap-2 border-b border-border px-4 py-3 pt-safe">
-          <h3 className="font-serif text-base">语匠 · AI 侍读</h3>
-          <div className="ml-auto flex items-center gap-1 text-xs">
-            <button onClick={() => void loadThread(null)} className="rounded border border-border px-2 py-1">
+        <header className="flex items-center gap-2 border-b border-surface-container-high px-4 py-3 pt-safe">
+          {/* 抽屉标题 */}
+          <h3 className="font-serif text-title-sm text-on-surface">语匠 · AI 侍读</h3>
+          {/* 头部动作组：新对话 / 会话 / 关闭 */}
+          <div className="ml-auto flex items-center gap-1">
+            {/* 新对话（清空当前会话） */}
+            <button type="button" onClick={() => void loadThread(null)} className={SECONDARY_BTN_SM}>
               新对话
             </button>
-            <button onClick={() => setShowThreads((v) => !v)} className="rounded border border-border px-2 py-1">
+            {/* 会话（展开/收起会话列表面板） */}
+            <button type="button" onClick={() => setShowThreads((v) => !v)} className={SECONDARY_BTN_SM}>
               会话
             </button>
-            <button onClick={() => setOpen(false)} aria-label="关闭" className="flex size-8 items-center justify-center rounded">
-              <span className="material-symbols-outlined text-lg">close</span>
+            {/* 关闭抽屉 */}
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label="关闭"
+              title="关闭"
+              className="flex size-8 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+            >
+              <span aria-hidden className="material-symbols-outlined text-lg">close</span>
             </button>
           </div>
         </header>
 
         {/* 会话列表（下拉面板） */}
         {showThreads && (
-          <div className="max-h-48 overflow-y-auto border-b border-border bg-card">
+          <div className="max-h-48 overflow-y-auto border-b border-surface-container-high bg-surface-container-lowest">
             {(threads.data?.threads ?? []).length === 0 ? (
-              <p className="p-4 text-center text-xs text-muted-foreground">还没有会话</p>
+              /* 空态：尚无会话 */
+              <p className="p-4 text-center text-body-sm text-on-surface-variant">还没有会话</p>
             ) : (
               (threads.data?.threads ?? []).map((t) => (
-                <div key={t.id} className="flex items-center gap-2 px-3 py-2 text-xs hover:bg-accent">
+                /* 单条会话行：点标题切换；行尾删除 */
+                <div
+                  key={t.id}
+                  className="flex items-center gap-2 px-3 py-2 transition-colors hover:bg-surface-container-low"
+                >
+                  {/* 会话切换钮（当前会话染深朱） */}
                   <button
+                    type="button"
                     onClick={() => void loadThread(t.id)}
-                    className={`min-w-0 flex-1 text-left ${t.id === threadId ? 'text-primary' : ''}`}
+                    className={`min-w-0 flex-1 text-left text-on-surface ${
+                      t.id === threadId ? 'text-shell-seal' : ''
+                    }`}
                   >
-                    <p className="truncate font-medium">{t.title}</p>
-                    <p className="truncate text-[11px] text-muted-foreground">{t.preview}</p>
+                    {/* 会话标题 */}
+                    <p className="truncate text-title-sm">{t.title}</p>
+                    {/* 最近一条预览 */}
+                    <p className="truncate text-label-sm text-outline">{t.preview}</p>
                   </button>
-                  <button onClick={() => removeThread.mutate(t.id)} aria-label="删除会话" className="text-muted-foreground hover:text-destructive">
-                    <span className="material-symbols-outlined text-base">delete</span>
+                  {/* 删除会话 */}
+                  <button
+                    type="button"
+                    onClick={() => removeThread.mutate(t.id)}
+                    aria-label="删除会话"
+                    title="删除会话"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-sm text-outline transition-colors hover:bg-destructive/10 hover:text-destructive"
+                  >
+                    <span aria-hidden className="material-symbols-outlined text-base">delete</span>
                   </button>
                 </div>
               ))
@@ -299,17 +329,21 @@ function AssistantDrawer() {
         {/* 消息区 */}
         <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-3">
           {messages.length === 0 && !streaming && (
-            <div className="flex h-full flex-col items-center justify-center text-center text-muted-foreground">
-              <span className="mb-2 font-serif text-3xl text-ochre">匠</span>
-              <p className="text-sm">问句法、问词源、问仿说——</p>
-              <p className="mt-1 text-xs">在播放页划词可直接带引用提问</p>
+            /* 空态：印字 + 两行引导 */
+            <div className="flex h-full flex-col items-center justify-center text-center text-on-surface-variant">
+              {/* 印字「匠」 */}
+              <span aria-hidden className="mb-2 font-serif text-headline-lg text-outline">匠</span>
+              {/* 引导一 */}
+              <p className="text-body-sm">问句法、问词源、问仿说——</p>
+              {/* 引导二 */}
+              <p className="mt-1 text-label-sm">在播放页划词可直接带引用提问</p>
             </div>
           )}
           {messages.map((m) => (
             <div key={m.id} className={`mb-3 flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
               <div
-                className={`max-w-[92%] rounded-md px-3 py-2 text-sm ${
-                  m.role === 'user' ? 'bg-primary/10 text-foreground' : 'bg-card deckle border'
+                className={`max-w-[92%] rounded-[8px] px-3 py-2 text-body-sm ${
+                  m.role === 'user' ? 'bg-primary-fixed/60 text-on-surface' : 'bg-surface-container-low'
                 }`}
               >
                 <MarkdownView source={m.contentMd} />
@@ -319,8 +353,13 @@ function AssistantDrawer() {
           {/* 流式气泡 */}
           {streaming && (
             <div className="mb-3 flex flex-col items-start">
-              <div className="max-w-[92%] rounded-md border border-border bg-card px-3 py-2 text-sm">
-                {streamText ? <MarkdownView source={streamText} /> : <span className="text-xs text-muted-foreground">运思中…</span>}
+              <div className="max-w-[92%] rounded-[8px] bg-surface-container-low px-3 py-2 text-body-sm">
+                {streamText ? (
+                  <MarkdownView source={streamText} />
+                ) : (
+                  /* 尚无首字：运思占位 */
+                  <span className="text-label-sm text-on-surface-variant">运思中…</span>
+                )}
               </div>
             </div>
           )}
@@ -328,17 +367,26 @@ function AssistantDrawer() {
 
         {/* 引用条（划词带入） */}
         {quote && (
-          <div className="mx-4 mb-1 flex items-start gap-2 rounded-md bg-muted px-3 py-2 text-xs">
-            <span className="material-symbols-outlined text-base text-ochre">format_quote</span>
-            <p className="line-clamp-2 flex-1 italic text-muted-foreground">{quote}</p>
-            <button onClick={() => setQuote(null)} aria-label="移除引用" className="text-muted-foreground">
+          <div className="mx-4 mb-1 flex items-start gap-2 rounded-sm bg-surface-container-low px-3 py-2 text-label-md">
+            {/* 引号图标 */}
+            <span aria-hidden className="material-symbols-outlined text-base text-outline">format_quote</span>
+            {/* 引用原文（最多两行） */}
+            <p className="line-clamp-2 flex-1 italic text-on-surface">{quote}</p>
+            {/* 移除引用钮 */}
+            <button
+              type="button"
+              onClick={() => setQuote(null)}
+              aria-label="移除引用"
+              title="移除引用"
+              className="text-outline transition-colors hover:text-on-surface"
+            >
               <span className="material-symbols-outlined text-base">close</span>
             </button>
           </div>
         )}
 
         {/* 输入区 */}
-        <div className="flex items-end gap-2 border-t border-border px-3 py-2 pb-safe">
+        <div className="flex items-end gap-2 border-t border-surface-container-high px-3 py-2 pb-safe">
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -352,12 +400,12 @@ function AssistantDrawer() {
             }}
             placeholder="问点什么…（Enter 发送）"
             rows={1}
-            className="max-h-32 min-h-10 flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 text-sm"
+            className={`${INPUT_CLS} max-h-32 min-h-10 flex-1 resize-none px-3 py-2 text-base`}
           />
           <button
             onClick={() => void send()}
             disabled={streaming || !input.trim()}
-            className="flex size-10 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground disabled:opacity-40"
+            className="flex size-10 shrink-0 items-center justify-center rounded-sm bg-shell-seal text-on-shell-seal transition-colors hover:bg-primary disabled:opacity-40"
             aria-label="发送"
           >
             <span className="material-symbols-outlined">{streaming ? 'hourglass_top' : 'send'}</span>

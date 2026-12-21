@@ -2,17 +2,28 @@
 
 /**
  * 句藏页（需求 13：句子收藏自定义分类、AI 解析查看/重新生成、笔记）
+ *
+ * 分类筛选 + 新建分类；收藏卡（出处 / 原句 / 译文 / 分类下拉 / 解析生成与展开）。
+ * 视觉：案头壳稿冷灰词汇，与首页同构（分类药丸 = 首页分段药丸；收藏卡 = 白卡）。
  */
 
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { MarkdownView } from '@/components/MarkdownView';
 import { api } from '@/lib/api';
+import { INPUT_CLS, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 
 /** 分类形态 */
 interface CategoryDTO {
   id: number;
   name: string;
+}
+
+/** 解析键文案（早返回拍平三态：进行中示忙 / 已有解析可重生成 / 尚无解析） */
+function analyzeLabel(status: FavoriteDTO['aiAnalysisStatus']): string {
+  if (status === 'pending') return '解析中…';
+  if (status === 'ready') return '重新解析';
+  return '生成解析';
 }
 
 /** 收藏形态 */
@@ -34,7 +45,7 @@ interface FavoriteDTO {
  * 句藏页组件
  */
 export default function FavoritesPage() {
-    const [filterCat, setFilterCat] = useState<number | null>(null);
+  const [filterCat, setFilterCat] = useState<number | null>(null);
   const [newCat, setNewCat] = useState('');
   const [expanded, setExpanded] = useState<number | null>(null);
 
@@ -75,124 +86,196 @@ export default function FavoritesPage() {
   const favs = list.data?.favorites ?? [];
 
   return (
-    /* 页面容器 */
-    <div className="mx-auto w-full max-w-4xl px-5 py-6 md:px-12 md:py-10">
-      <header className="mb-6">
-        <h2 className="font-serif text-2xl md:text-3xl">句藏</h2>
-        <p className="mt-1 text-sm text-ochre">播放页「AI 解析并收藏」的句子汇聚于此</p>
-      </header>
+    /* 页面容器：与首页同款冷灰页底；内容窄列 */
+    <div className="w-full bg-surface px-5 py-6 md:px-10 md:py-10 md:pb-16">
+      <div className="mx-auto w-full max-w-4xl">
+        {/* 页头：小签 + 衬线大标 + 副标 */}
+        <header className="mb-6 flex flex-col gap-1">
+          {/* 卷首小签 */}
+          <span className="self-start rounded-xl bg-surface-container-high px-2 py-0.5 text-label-sm uppercase tracking-widest text-on-surface-variant">
+            句藏 · 收藏句汇
+          </span>
+          {/* 页标题 */}
+          <h1 className="font-serif text-headline-md font-normal tracking-tight text-on-surface md:text-headline-lg">
+            句藏
+          </h1>
+          {/* 副标 */}
+          <p className="text-body-sm text-on-surface-variant">播放页「AI 解析并收藏」的句子汇聚于此</p>
+        </header>
 
-      {/* 分类筛选条 + 新建分类 */}
-      <div className="deckle mb-5 flex flex-wrap items-center gap-2 rounded-md border bg-card p-2">
-        {/* 全部分类 */}
-        <button
-          onClick={() => setFilterCat(null)}
-          className={`rounded-full px-3 py-1 text-xs ${filterCat === null ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent'}`}
-        >
-          全部
-        </button>
-        {cats.map((c) => (
-          <button
-            key={c.id}
-            onClick={() => setFilterCat(c.id)}
-            className={`rounded-full px-3 py-1 text-xs ${filterCat === c.id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent'}`}
+        {/* 分类筛选条（首页分段药丸）+ 新建分类 */}
+        <div className="mb-5 flex flex-wrap items-center gap-3 rounded-[8px] bg-surface-container-lowest p-3 shadow-sm">
+          {/* 分类药丸：全部 + 各分类（活动态白底染深朱） */}
+          <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-[8px] bg-surface-container-low p-0.5 text-label-md text-on-surface-variant">
+            <button
+              type="button"
+              aria-pressed={filterCat === null}
+              onClick={() => setFilterCat(null)}
+              className={`shrink-0 rounded-sm px-3 py-1 transition-colors ${
+                filterCat === null
+                  ? 'bg-surface-container-lowest font-semibold text-shell-seal shadow-sm'
+                  : 'hover:text-on-surface'
+              }`}
+            >
+              全部
+            </button>
+            {cats.map((c) => (
+              /* 单个分类药丸 */
+              <button
+                key={c.id}
+                type="button"
+                aria-pressed={filterCat === c.id}
+                onClick={() => setFilterCat(c.id)}
+                className={`shrink-0 rounded-sm px-3 py-1 transition-colors ${
+                  filterCat === c.id
+                    ? 'bg-surface-container-lowest font-semibold text-shell-seal shadow-sm'
+                    : 'hover:text-on-surface'
+                }`}
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+          {/* 新建分类表单（输入 + 新建钮） */}
+          <form
+            className="ml-auto flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (newCat.trim()) createCat.mutate();
+            }}
           >
-            {c.name}
-          </button>
-        ))}
-        {/* 新建分类 */}
-        <form
-          className="ml-auto flex gap-1"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (newCat.trim()) createCat.mutate();
-          }}
-        >
-          <input
-            value={newCat}
-            onChange={(e) => setNewCat(e.target.value)}
-            placeholder="新分类"
-            className="w-24 rounded-full border border-input bg-background px-3 py-1 text-xs"
-          />
-          <button type="submit" className="rounded-full border border-secondary/50 px-3 py-1 text-xs text-secondary">
-            建
-          </button>
-        </form>
-      </div>
+            {/* 新分类名输入 */}
+            <input
+              value={newCat}
+              onChange={(e) => setNewCat(e.target.value)}
+              placeholder="新分类"
+              aria-label="新分类名"
+              className={`${INPUT_CLS} w-32 px-3 py-1.5 text-base md:w-40 md:text-body-sm`}
+            />
+            {/* 新建钮（空名禁用；提交中示忙） */}
+            <button type="submit" disabled={!newCat.trim() || createCat.isPending} className={SECONDARY_BTN_SM}>
+              <span aria-hidden className="material-symbols-outlined text-sm">
+                {createCat.isPending ? 'hourglass_top' : 'add'}
+              </span>
+              新建分类
+            </button>
+          </form>
+          {/* 建分类失败就地提示（空名 / 重名 / 网络错误） */}
+          {createCat.isError && (
+            <p role="alert" className="w-full text-label-md text-destructive">
+              分类创建失败：{createCat.error.message}
+            </p>
+          )}
+        </div>
 
-      {/* 收藏列表 */}
-      {favs.length === 0 ? (
-        <div className="deckle rounded-md border border-dashed bg-card/50 py-14 text-center">
-          <p className="font-serif">尚无藏句</p>
-          <p className="mt-1 text-xs text-muted-foreground">在播放页的「当前句」里点「AI 解析并收藏」</p>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-3">
-          {favs.map((f) => (
-            /* 单条收藏卡 */
-            <article key={f.id} className="deckle rounded-md border bg-card p-4">
-              {/* 原句 + 出处 */}
-              <Link_ materialId={f.materialId} title={f.materialTitle} />
-              <p className="font-serif text-base leading-relaxed">{f.textEn}</p>
-              {f.textZh && <p className="mt-1 text-sm text-muted-foreground">{f.textZh}</p>}
-              {/* 元信息排：分类下拉 + 重新生成 */}
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                <select
-                  value={f.categoryId ?? ''}
-                  onChange={(e) =>
-                    changeCat.mutate({ id: f.id, categoryId: e.target.value ? Number(e.target.value) : null })
-                  }
-                  className="rounded border border-input bg-background px-2 py-1"
-                >
-                  <option value="">未分类</option>
-                  {cats.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  onClick={() => reanalyze.mutate(f.id)}
-                  className="flex items-center gap-1 rounded border border-border px-2.5 py-1 text-muted-foreground hover:text-primary"
-                >
-                  <span className="material-symbols-outlined text-sm">auto_awesome</span>
-                  {f.aiAnalysisStatus === 'ready' ? '重新解析' : '生成解析'}
-                </button>
-                {f.aiAnalysisStatus === 'pending' && <span className="text-primary">解析中…</span>}
-                {expanded !== f.id && f.aiAnalysisStatus === 'ready' && (
-                  <button onClick={() => setExpanded(f.id)} className="ml-auto text-muted-foreground">
-                    展开解析 ▾
+        {/* 收藏列表（三态分离：装载 / 失败 / 空 / 列表） */}
+        {list.isLoading ? (
+          /* 装载中 */
+          <p className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</p>
+        ) : list.isError ? (
+          /* 装载失败（失败 ≠ 尚无藏句） */
+          <p className="py-16 text-center text-body-sm text-destructive">
+            句藏装载失败：{list.error.message}
+          </p>
+        ) : favs.length === 0 ? (
+          /* 空态：首页空态惯用语 */
+          <section className="flex flex-col items-center justify-center rounded-[8px] border border-dashed border-outline-variant/60 bg-surface-container-lowest/50 px-6 py-16 text-center">
+            {/* 空态图标 */}
+            <span aria-hidden className="material-symbols-outlined mb-3 text-4xl text-outline">
+              bookmarks
+            </span>
+            {/* 空态标题 */}
+            <p className="font-serif text-lg text-on-surface">尚无藏句</p>
+            {/* 空态引导 */}
+            <p className="mt-1 max-w-sm text-body-sm text-on-surface-variant">
+              在播放页的「当前句」里点「AI 解析并收藏」
+            </p>
+          </section>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {favs.map((f) => (
+              /* 单条收藏卡（白卡） */
+              <article key={f.id} className="rounded-[8px] bg-surface-container-lowest p-4 shadow-sm md:p-5">
+                {/* 出处链接 chip（可跳播放页；无材料时不渲染） */}
+                <SourceLink materialId={f.materialId} title={f.materialTitle} />
+                {/* 原句（衬线） */}
+                <p className="font-serif text-headline-sm leading-snug text-on-surface">{f.textEn}</p>
+                {/* 译文 */}
+                {f.textZh && <p className="mt-1 text-body-sm text-on-surface-variant">{f.textZh}</p>}
+                {/* 元信息排：分类下拉 + 解析键 + 展开键 */}
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {/* 分类下拉（选中即存） */}
+                  <select
+                    value={f.categoryId ?? ''}
+                    aria-label="收藏分类"
+                    onChange={(e) =>
+                      changeCat.mutate({ id: f.id, categoryId: e.target.value ? Number(e.target.value) : null })
+                    }
+                    className={`${INPUT_CLS} px-2 py-1 text-base md:text-body-sm`}
+                  >
+                    <option value="">未分类</option>
+                    {cats.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  {/* 生成 / 重新解析（解析进行中禁用示忙） */}
+                  <button
+                    type="button"
+                    disabled={f.aiAnalysisStatus === 'pending'}
+                    onClick={() => reanalyze.mutate(f.id)}
+                    className={SECONDARY_BTN_SM}
+                  >
+                    <span aria-hidden className="material-symbols-outlined text-sm">
+                      {f.aiAnalysisStatus === 'pending' ? 'hourglass_top' : 'auto_awesome'}
+                    </span>
+                    {analyzeLabel(f.aiAnalysisStatus)}
                   </button>
-                )}
-                {expanded === f.id && (
-                  <button onClick={() => setExpanded(null)} className="ml-auto text-muted-foreground">
-                    收起 ▴
-                  </button>
-                )}
-              </div>
-              {/* AI 解析内容 */}
-              {expanded === f.id && (
-                <div className="mt-3 border-t border-border pt-3">
-                  <MarkdownView source={f.aiAnalysisMd} />
+                  {/* 展开 / 收起解析（已有解析时出现） */}
+                  {f.aiAnalysisStatus === 'ready' && (
+                    <button
+                      type="button"
+                      aria-expanded={expanded === f.id}
+                      onClick={() => setExpanded(expanded === f.id ? null : f.id)}
+                      className={SECONDARY_BTN_SM}
+                    >
+                      <span aria-hidden className="material-symbols-outlined text-sm">
+                        {expanded === f.id ? 'expand_less' : 'expand_more'}
+                      </span>
+                      {expanded === f.id ? '收起解析' : '展开解析'}
+                    </button>
+                  )}
                 </div>
-              )}
-            </article>
-          ))}
-        </div>
-      )}
+                {/* AI 解析内容（浅卡面板） */}
+                {expanded === f.id && (
+                  <div className="mt-3 rounded-sm bg-surface-container-low p-3">
+                    <MarkdownView source={f.aiAnalysisMd} />
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
 
-/** 出处链接（可跳播放页；无材料时纯文本） */
-function Link_({ materialId, title }: { materialId: number | null; title: string | null }) {
+/**
+ * 出处链接（可跳播放页；无材料时纯文本不渲染）
+ * @param props.materialId 材料 id（null = 原句出处已消亡）
+ * @param props.title     材料标题
+ */
+function SourceLink({ materialId, title }: { materialId: number | null; title: string | null }) {
   if (!materialId) return null;
   return (
+    /* 出处 chip：压印底 + 图标 + 材料名（整枚即链接） */
     <a
       href={`/material/${materialId}`}
-      className="mb-1 inline-flex items-center gap-1 text-[11px] text-ochre hover:text-primary"
+      className="mb-2 flex w-fit items-center gap-1 rounded-sm bg-surface-container px-2 py-1 text-label-sm text-on-surface-variant transition-colors hover:text-shell-seal"
     >
-      <span className="material-symbols-outlined text-sm">menu_book</span>
+      <span aria-hidden className="material-symbols-outlined text-sm">menu_book</span>
       {title ?? '出处'}
     </a>
   );

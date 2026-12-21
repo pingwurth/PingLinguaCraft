@@ -15,7 +15,7 @@
  *   书影类名在网格内直接排布，无卡壳/案头垫包裹）+ 轻筛选（全部/最近研习/
  *   未开卷；现库无分类维度，设计稿的分类 pills 降级为基于进度数据的三档）；
  *   卡右上角编辑/删除钮组（悬浮卡片淡入、键盘聚焦显形；触屏彻底隐藏——
- *   移动端编辑/删除入口由详情页页头承担）：删除经纸墨风确认弹窗（ConfirmDialog
+ *   移动端编辑/删除入口由详情页页头承担）：删除经共享确认弹窗（ConfirmDialog
  *   共享组件）交代级联后果后物理删卷与卷内材料/媒体，编辑走立卷弹窗的编辑模式
  *   （预填现值 PATCH）
  * - 另辟新卷：弹窗式建卷表单（仿「创建材料集」设计稿双栏排版：左「装帧成相」——
@@ -541,10 +541,10 @@ export default function LibraryPage() {
                   accent: boolean;
                 }>
               ).map((s) => (
-                /* 单张统计卡：白底 + 右上圆章（悬停转深朱）+ 弱化标签 + 韵数 + 注脚 */
+                /* 单张统计卡：白底 8px 圆角（与首页行卡同款）+ 右上圆章（悬停转深朱）+ 弱化标签 + 韵数 + 注脚 */
                 <div
                   key={s.label}
-                  className="group relative flex flex-col justify-between overflow-hidden rounded-sm bg-surface-container-lowest p-4 shadow-sm md:p-6"
+                  className="group relative flex flex-col justify-between overflow-hidden rounded-[8px] bg-surface-container-lowest p-4 shadow-sm md:p-6"
                 >
                   <span
                     aria-hidden
@@ -671,32 +671,35 @@ export default function LibraryPage() {
             </div>
           </section>
 
-          {/* ===== 集卷控制栏：筛选药丸（卷面恒为方格卷展，原视图切换已移除） ===== */}
+          {/* ===== 集卷控制栏：筛选药丸（首页分段药丸同款：压印槽 + 活动态白底染深朱） ===== */}
           {collections.length > 0 && (
-            <div className="mb-6 mt-10 flex items-center gap-2 overflow-x-auto py-1">
-              {(
-                [
-                  { key: 'all', label: `全部卷帙 (${collections.length})` },
-                  { key: 'recent', label: `最近研习 (${recentCount})` },
-                  { key: 'fresh', label: `未开卷 (${freshCount})` },
-                ] as Array<{ key: Filter; label: string }>
-              ).map((p) => (
-                <button
-                  key={p.key}
-                  onClick={() => {
-                    setFilter(p.key);
-                    /* 换筛选档回第一页（各档卷数不同，沿用旧页码易落空页） */
-                    setPage(1);
-                  }}
-                  className={`shrink-0 rounded-xl px-4 py-1.5 transition-colors ${
-                    filter === p.key
-                      ? 'bg-surface-container-highest text-title-sm text-on-surface'
-                      : 'text-body-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
+            <div className="mb-6 mt-10 flex items-center">
+              <div className="flex items-center gap-1 overflow-x-auto rounded-[8px] bg-surface-container-low p-1 text-label-md text-on-surface-variant">
+                {(
+                  [
+                    { key: 'all', label: `全部卷帙 (${collections.length})` },
+                    { key: 'recent', label: `最近研习 (${recentCount})` },
+                    { key: 'fresh', label: `未开卷 (${freshCount})` },
+                  ] as Array<{ key: Filter; label: string }>
+                ).map((p) => (
+                  <button
+                    key={p.key}
+                    aria-pressed={filter === p.key}
+                    onClick={() => {
+                      setFilter(p.key);
+                      /* 换筛选档回第一页（各档卷数不同，沿用旧页码易落空页） */
+                      setPage(1);
+                    }}
+                    className={`shrink-0 rounded-sm px-3 py-1.5 transition-colors ${
+                      filter === p.key
+                        ? 'bg-surface-container-lowest font-semibold text-shell-seal shadow-sm'
+                        : 'hover:text-on-surface'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
@@ -1122,7 +1125,7 @@ export default function LibraryPage() {
             </div>
           )}
 
-          {/* 删除确认弹窗（纸墨风共享 ConfirmDialog，替代原生 confirm）：卷名衬线强调 +
+          {/* 删除确认弹窗（共享 ConfirmDialog，替代原生 confirm）：卷名衬线强调 +
               级联后果警示条；确认进行中封死关闭路径，失败经 error 槽就地展示、弹窗保持打开可取消/重试 */}
           <ConfirmDialog
             open={deleting !== null}
@@ -1146,7 +1149,7 @@ export default function LibraryPage() {
                   </span>
                 </p>
                 {(deleting?.materialCount ?? 0) > 0 && (
-                  <p className="mt-2 rounded-sm bg-muted px-3 py-2">
+                  <p className="mt-2 rounded-sm bg-surface-container-low px-3 py-2">
                     卷内 {deleting?.materialCount} 篇材料，字幕与媒体文件将一并永久删除，
                     <span className="font-semibold text-destructive">不可恢复</span>。
                   </p>

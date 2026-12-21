@@ -377,6 +377,27 @@ export default function MaterialPage({
           )}
         </div>
 
+        {/* 卷级操作（整卷重译 / 重新 STT）提交失败就地提示：抽屉 / 确认弹窗此时已关，
+            提示条留在页面层直到用户关闭或下一次提交（替代原生 alert） */}
+        {actions.error && (
+          <div
+            role="alert"
+            className="mt-3 flex items-start gap-2 rounded-sm border border-destructive/40 bg-destructive/5 p-3 text-body-sm text-destructive"
+          >
+            {/* 失败原因（api() 统一错误契约文案） */}
+            <span className="min-w-0 flex-1">卷级操作失败：{actions.error}</span>
+            {/* 关闭钮：收起提示条 */}
+            <button
+              type="button"
+              aria-label="关闭提示"
+              onClick={actions.dismissError}
+              className="shrink-0 transition-colors hover:text-on-surface"
+            >
+              <span aria-hidden className="material-symbols-outlined text-base">close</span>
+            </button>
+          </div>
+        )}
+
         {/* 移动端「更多」抽屉（顶栏 ⋮ 开合；条件挂载，关闭即卸载复位内部状态。
             fixed z-50 直接参与根层叠上下文，盖住粘滞块 z-20 / 顶栏底栏 z-30 /
             侍读悬浮球 z-40，无需 portal） */}

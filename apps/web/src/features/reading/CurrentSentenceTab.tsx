@@ -15,7 +15,7 @@ import { extractWords } from '@pinglc/core';
 import { usePlayer } from '@/features/player/store';
 import { MarkdownView } from '@/components/MarkdownView';
 import { api, type CueDTO } from '@/lib/api';
-import { INPUT_CLS } from '@/lib/ui-classes';
+import { INPUT_CLS, PRIMARY_BTN_SM } from '@/lib/ui-classes';
 
 /**
  * 当前句标签页
@@ -310,8 +310,9 @@ export function CurrentSentenceTab({
       {wordPopover && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setWordPopover(null)} />
+          {/* 气泡卡：白卡浮层（点外遮罩层关闭） */}
           <div
-            className="fixed z-50 flex items-center gap-2 rounded-md border border-surface-container-high bg-surface-container-lowest px-3 py-2 text-body-sm shadow-panel"
+            className="fixed z-50 flex items-center gap-2 rounded-[8px] bg-surface-container-lowest px-3 py-2 text-body-sm shadow-panel"
             style={{ left: Math.min(wordPopover.x, window.innerWidth - 180), top: wordPopover.y + 16 }}
           >
             {/* 单词本体：可再次朗读 */}
@@ -322,12 +323,16 @@ export function CurrentSentenceTab({
               {wordPopover.word}
             </button>
             <span className="text-label-md text-outline">朗读中…</span>
+            {/* 加生词本：气泡内唯一主操作（深朱小按钮；提交中禁用防重复） */}
             <button
-              className="rounded bg-secondary px-2 py-1 text-xs text-secondary-foreground"
+              className={PRIMARY_BTN_SM}
               onClick={() => addWord.mutate(wordPopover.word)}
               disabled={addWord.isPending}
             >
-              + 生词本
+              <span aria-hidden className="material-symbols-outlined text-sm">
+                {addWord.isPending ? 'hourglass_top' : 'add'}
+              </span>
+              生词本
             </button>
           </div>
         </>

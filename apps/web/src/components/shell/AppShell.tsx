@@ -141,8 +141,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     totalSentences > 0 ? Math.min(100, Math.round((studiedCount / totalSentences) * 100)) : 0;
 
   return (
-    /* 最外层容器：动态视口高度 + 纸底色 */
-    <div className="flex min-h-dvh flex-col bg-background md:flex-row">
+    /* 最外层容器：动态视口高度 + 案头冷灰页底（与各页面容器同色——短页面内容
+       不足一屏时露出的根底色不得是另一种颜色） */
+    <div className="flex min-h-dvh flex-col bg-surface md:flex-row">
       {/* ===== 桌面端左侧栏（≥md；linguacraft_16 同款：container-low 冷灰底 + 极淡投影，无边线） ===== */}
       <aside className="sticky top-0 z-30 hidden h-dvh w-64 shrink-0 flex-col bg-surface-container-low py-6 shadow-shell md:flex">
         {/* 上半区：品牌 + chip + 导航（设计稿 gap-space-lg 三段纵排）；min-h-0 让

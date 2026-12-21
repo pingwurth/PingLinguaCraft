@@ -5,6 +5,8 @@
  *
  * 左右布局（移动上下）：词本列表 + 当前词本词表；
  * 词项展开：显示/编辑笔记、AI 笔记生成与查看。
+ * 视觉：案头壳稿冷灰词汇，与首页同构（词本列表 = 侧栏导航同款活动态；词条 = 白卡；
+ * 「生成 / 重新生成」键走 genBtnCls 单源）。
  */
 
 import { useState } from 'react';
@@ -14,6 +16,7 @@ import { MarkdownView } from '@/components/MarkdownView';
 import { api } from '@/lib/api';
 import { waitForJob } from '@/lib/jobs/wait';
 import { genLabel, hasDeepArtifact, useArtifactGenerate } from '@/lib/useArtifactGeneration';
+import { INPUT_CLS, PRIMARY_BTN_SM, SECONDARY_BTN_SM, genBtnCls } from '@/lib/ui-classes';
 
 /** 错误信息提取（网络异常与服务端 { error } 统一为可展示文本） */
 function errMsg(e: unknown): string {
@@ -44,7 +47,7 @@ interface WordDTO {
  * 词藏页组件
  */
 export default function WordsPage() {
-    const [activeBook, setActiveBook] = useState<number | null>(null);
+  const [activeBook, setActiveBook] = useState<number | null>(null);
   const [newBook, setNewBook] = useState('');
   const [expanded, setExpanded] = useState<number | null>(null);
 
@@ -84,94 +87,147 @@ export default function WordsPage() {
   });
 
   return (
-    /* 页面容器：移动单列 / 桌面两栏 */
-    <div className="mx-auto w-full max-w-6xl px-5 py-6 md:px-12 md:py-10">
-      <header className="mb-6">
-        {/* 页标题 */}
-        <h2 className="font-serif text-2xl md:text-3xl">词藏</h2>
-        {/* 副标题：复习与深研入口指引（智能复习轮转牢记 / 研习手册词汇深研） */}
-        <p className="mt-1 text-sm text-ochre">
-          划词收录，日积月累 ——{' '}
-          <Link href="/review" className="underline underline-offset-2 hover:text-primary">
-            智能复习
-          </Link>{' '}
-          轮转牢记 ·{' '}
-          <Link href="/manual" className="underline underline-offset-2 hover:text-primary">
-            研习手册
-          </Link>{' '}
-          深研一词
-        </p>
-      </header>
+    /* 页面容器：与首页同款冷灰页底；内容限宽 */
+    <div className="w-full bg-surface px-5 py-6 md:px-10 md:py-10 md:pb-16">
+      <div className="mx-auto w-full max-w-6xl">
+        {/* 页头：小签 + 衬线大标 + 副标（含复习 / 手册内链） */}
+        <header className="mb-6 flex flex-col gap-1">
+          {/* 卷首小签 */}
+          <span className="self-start rounded-xl bg-surface-container-high px-2 py-0.5 text-label-sm uppercase tracking-widest text-on-surface-variant">
+            文墨词札 · 划词日积
+          </span>
+          {/* 页标题 */}
+          <h1 className="font-serif text-headline-md font-normal tracking-tight text-on-surface md:text-headline-lg">
+            词藏
+          </h1>
+          {/* 副标：复习与深研入口指引 */}
+          <p className="text-body-sm text-on-surface-variant">
+            划词收录，日积月累 ——{' '}
+            <Link href="/review" className="text-shell-bamboo transition-colors hover:text-on-surface">
+              智能复习
+            </Link>{' '}
+            轮转牢记 ·{' '}
+            <Link href="/manual" className="text-shell-bamboo transition-colors hover:text-on-surface">
+              研习手册
+            </Link>{' '}
+            深研一词
+          </p>
+        </header>
 
-      <div className="flex flex-col gap-6 md:flex-row">
-        {/* 词本列表栏 */}
-        <aside className="w-full shrink-0 md:w-56">
-          {/* 新建词本 */}
-          <form
-            className="deckle mb-3 flex gap-1.5 rounded-md border bg-card p-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (newBook.trim()) createBook.mutate();
-            }}
-          >
-            <input
-              value={newBook}
-              onChange={(e) => setNewBook(e.target.value)}
-              placeholder="新词本名"
-              className="min-w-0 flex-1 rounded border border-input bg-background px-2 py-1.5 text-xs"
-            />
-            <button type="submit" disabled={!newBook.trim()} className="rounded bg-secondary px-2.5 py-1 text-xs text-secondary-foreground disabled:opacity-40">
-              建
-            </button>
-          </form>
-          {/* 词本项 */}
-          {bookList.map((b) => (
-            <button
-              key={b.id}
-              onClick={() => setActiveBook(b.id)}
-              className={`mb-1 flex w-full items-center justify-between rounded-md px-3 py-2 text-sm transition-colors ${
-                current === b.id ? 'bg-accent font-medium text-primary' : 'text-muted-foreground hover:bg-accent'
-              }`}
+        <div className="flex flex-col gap-6 md:flex-row">
+          {/* 词本列表栏 */}
+          <aside className="w-full shrink-0 md:w-56">
+            {/* 新建词本卡（输入 + 新建钮） */}
+            <form
+              className="flex gap-2 rounded-[8px] bg-surface-container-lowest p-3 shadow-sm"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (newBook.trim()) createBook.mutate();
+              }}
             >
-              <span className="truncate">{b.name}</span>
-              <span className="ml-2 shrink-0 text-xs text-ochre">{b.wordCount}</span>
-            </button>
-          ))}
-          {bookList.length === 0 && (
-            <p className="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">
-              还没有词本；在播放页点词即可收入默认词本
-            </p>
-          )}
-        </aside>
+              {/* 新词本名输入 */}
+              <input
+                value={newBook}
+                onChange={(e) => setNewBook(e.target.value)}
+                placeholder="新词本名"
+                aria-label="新词本名"
+                className={`${INPUT_CLS} min-w-0 flex-1 px-3 py-1.5 text-base md:text-body-sm`}
+              />
+              {/* 新建钮（空名禁用；提交中示忙） */}
+              <button
+                type="submit"
+                disabled={!newBook.trim() || createBook.isPending}
+                className={SECONDARY_BTN_SM}
+              >
+                <span aria-hidden className="material-symbols-outlined text-sm">
+                  {createBook.isPending ? 'hourglass_top' : 'add'}
+                </span>
+                新建
+              </button>
+            </form>
+            {/* 建词本失败就地提示（空名 / 重名 / 网络错误） */}
+            {createBook.isError && (
+              <p role="alert" className="mb-3 text-label-md text-destructive">
+                词本创建失败：{createBook.error.message}
+              </p>
+            )}
+            {/* 词本列表装载失败（失败 ≠ 还没有词本） */}
+            {books.isError && (
+              <p role="alert" className="mb-3 text-label-md text-destructive">
+                词本列表装载失败：{books.error.message}
+              </p>
+            )}
+            {/* 词本项：活动态 = 高阶容器染底半粗（与壳层侧栏导航同款） */}
+            {bookList.map((b) => (
+              <button
+                key={b.id}
+                aria-pressed={current === b.id}
+                onClick={() => setActiveBook(b.id)}
+                className={`mb-1 flex w-full items-center justify-between rounded-md px-3 py-2 text-body-sm transition-colors ${
+                  current === b.id
+                    ? 'bg-surface-container-highest font-semibold text-on-surface'
+                    : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
+                }`}
+              >
+                {/* 词本名 */}
+                <span className="truncate">{b.name}</span>
+                {/* 词数注脚 */}
+                <span className="ml-2 shrink-0 text-label-sm text-outline">{b.wordCount}</span>
+              </button>
+            ))}
+            {/* 无词本提示（装载完成后才判定，避免装载期误报） */}
+            {bookList.length === 0 && !books.isLoading && !books.isError && (
+              <p className="rounded-sm border border-dashed border-outline-variant/60 p-4 text-center text-body-sm text-on-surface-variant">
+                还没有词本；在播放页点词即可收入默认词本
+              </p>
+            )}
+          </aside>
 
-        {/* 词表栏 */}
-        <section className="min-w-0 flex-1">
-          {words.isLoading ? (
-            <p className="py-12 text-center text-sm text-muted-foreground">装载中…</p>
-          ) : (words.data?.words ?? []).length === 0 ? (
-            <div className="deckle rounded-md border border-dashed bg-card/50 py-14 text-center">
-              <p className="font-serif">此本尚空</p>
-              <p className="mt-1 text-xs text-muted-foreground">在播放页点词 →「+ 生词本」收录</p>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-2">
-              {(words.data?.words ?? []).map((w) => (
-                <WordRow
-                  key={w.id}
-                  word={w}
-                  expanded={expanded === w.id}
-                  onToggle={() => setExpanded(expanded === w.id ? null : w.id)}
-                  onGenNote={() => genNote.mutate(w.id)}
-                  // 以 mutation 自身的 variables（发起时的 wordId）判行，而非
-                  // 当前端开行——A 生成中收起转开 B 时，B 不会误显「生成中」
-                  notePending={genNote.isPending && genNote.variables === w.id}
-                  noteError={genNote.isError && genNote.variables === w.id ? errMsg(genNote.error) : null}
-                  onSaved={() => void words.refetch()}
-                />
-              ))}
-            </div>
-          )}
-        </section>
+          {/* 词表栏（三态分离：装载 / 失败 / 空 / 列表） */}
+          <section className="min-w-0 flex-1">
+            {words.isLoading ? (
+              /* 装载中 */
+              <p className="py-12 text-center text-body-sm text-on-surface-variant">装载中…</p>
+            ) : words.isError ? (
+              /* 装载失败（失败 ≠ 此本尚空） */
+              <p className="py-12 text-center text-body-sm text-destructive">
+                词表装载失败：{words.error.message}
+              </p>
+            ) : (words.data?.words ?? []).length === 0 ? (
+              /* 空态：首页空态惯用语 */
+              <section className="flex flex-col items-center justify-center rounded-[8px] border border-dashed border-outline-variant/60 bg-surface-container-lowest/50 px-6 py-16 text-center">
+                {/* 空态图标 */}
+                <span aria-hidden className="material-symbols-outlined mb-3 text-4xl text-outline">
+                  history_edu
+                </span>
+                {/* 空态标题 */}
+                <p className="font-serif text-lg text-on-surface">此本尚空</p>
+                {/* 空态引导 */}
+                <p className="mt-1 max-w-sm text-body-sm text-on-surface-variant">
+                  在播放页点词 →「生词本」收录
+                </p>
+              </section>
+            ) : (
+              /* 词条卡列表 */
+              <div className="flex flex-col gap-2">
+                {(words.data?.words ?? []).map((w) => (
+                  <WordRow
+                    key={w.id}
+                    word={w}
+                    expanded={expanded === w.id}
+                    onToggle={() => setExpanded(expanded === w.id ? null : w.id)}
+                    onGenNote={() => genNote.mutate(w.id)}
+                    // 以 mutation 自身的 variables（发起时的 wordId）判行，而非
+                    // 当前端开行——A 生成中收起转开 B 时，B 不会误显「生成中」
+                    notePending={genNote.isPending && genNote.variables === w.id}
+                    noteError={genNote.isError && genNote.variables === w.id ? errMsg(genNote.error) : null}
+                    onSaved={() => void words.refetch()}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
       </div>
     </div>
   );
@@ -179,6 +235,13 @@ export default function WordsPage() {
 
 /**
  * 单词条：折叠态（词条+状态）与展开态（笔记编辑/预览 + AI 笔记）
+ * @param props.word        单词数据
+ * @param props.expanded    是否展开
+ * @param props.onToggle    展开/收起回调
+ * @param props.onGenNote   生成 AI 笔记回调
+ * @param props.notePending AI 笔记生成中（父级 mutation 状态下发，驱动按钮禁用与文案）
+ * @param props.noteError   AI 笔记生成失败信息（null=无失败）
+ * @param props.onSaved     保存笔记后的刷新回调
  */
 function WordRow({
   word,
@@ -230,19 +293,39 @@ function WordRow({
   });
 
   return (
-    /* 词条容器：纸卡 */
-    <div className="deckle rounded-md border bg-card">
+    /* 词条容器：白卡 */
+    <div className="rounded-[8px] bg-surface-container-lowest shadow-sm">
       {/* 折叠头：词条 + AI/人工笔记标记 + 深研入口（py-3 在折叠钮上：整行
           高度都是展开/收起热区——挪到容器上的话上下留白带的点按会失效） */}
       <div className="flex items-center gap-2 px-4">
-        <button onClick={onToggle} className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left">
-          <span className="font-serif text-lg">{word.displayForm}</span>
-          <span className="ml-auto flex shrink-0 gap-1.5 text-[10px]">
-            {word.noteMd && <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">笔记</span>}
-            {word.aiNoteStatus === 'ready' && <span className="rounded-full bg-secondary/10 px-2 py-0.5 text-secondary">AI</span>}
-            {word.aiNoteStatus === 'pending' && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-primary">生成中</span>}
+        {/* 展开 / 收起热区（整行） */}
+        <button
+          onClick={onToggle}
+          aria-expanded={expanded}
+          className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left"
+        >
+          {/* 词条 */}
+          <span className="font-serif text-headline-sm text-on-surface">{word.displayForm}</span>
+          {/* 标签排：笔记（中性）/ AI（竹青）/ 生成中（赭褐） */}
+          <span className="ml-auto flex shrink-0 gap-1.5">
+            {word.noteMd && (
+              <span className="rounded-sm bg-surface-container px-2 py-0.5 text-label-sm text-on-surface-variant">
+                笔记
+              </span>
+            )}
+            {word.aiNoteStatus === 'ready' && (
+              <span className="rounded-sm bg-shell-bamboo/10 px-2 py-0.5 text-label-sm text-shell-bamboo">
+                AI
+              </span>
+            )}
+            {word.aiNoteStatus === 'pending' && (
+              <span className="rounded-sm bg-ochre/10 px-2 py-0.5 text-label-sm text-ochre">
+                生成中
+              </span>
+            )}
           </span>
-          <span className="material-symbols-outlined shrink-0 text-lg text-muted-foreground">
+          {/* 展开箭头 */}
+          <span aria-hidden className="material-symbols-outlined shrink-0 text-lg text-outline">
             {expanded ? 'expand_less' : 'expand_more'}
           </span>
         </button>
@@ -252,136 +335,194 @@ function WordRow({
         <Link
           href={`/manual?wordId=${word.id}`}
           aria-label={`研习手册深研 ${word.displayForm}`}
-          className="ml-1 flex size-10 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-primary"
+          className="ml-1 flex size-10 shrink-0 items-center justify-center rounded-sm text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
         >
-          <span className="material-symbols-outlined text-lg">menu_book</span>
+          <span aria-hidden className="material-symbols-outlined text-lg">menu_book</span>
         </Link>
       </div>
 
       {/* 展开体 */}
       {expanded && (
-        <div className="border-t border-border px-4 py-3">
+        <div className="border-t border-surface-container-high px-4 pb-4 pt-3">
           {/* 深学卡：词源拓扑 + 仿写构架（M4） */}
-          <div className="mb-3">
+          <div className="mb-4">
             <div className="mb-1.5 flex items-center justify-between">
-              <h4 className="text-xs font-medium text-muted-foreground">深学卡 · 词源与构架</h4>
+              {/* 小节标题 */}
+              <h4 className="text-title-sm text-on-surface">深学卡 · 词源与构架</h4>
               {/* 深学卡生成按钮（pending 全程禁用，防重复建任务） */}
               <button
                 onClick={() => genDeep.mutate()}
                 disabled={genDeep.isPending}
-                className="flex items-center gap-1 rounded border border-secondary/50 px-2.5 py-1 text-xs text-secondary disabled:opacity-50"
+                className={genBtnCls(hasDeep, genDeep.isPending)}
               >
-                <span className="material-symbols-outlined text-sm">account_tree</span>
+                <span aria-hidden className="material-symbols-outlined text-sm">
+                  {genDeep.isPending ? 'hourglass_top' : 'account_tree'}
+                </span>
                 {/* 文案走 genLabel 单源（与手册页各产物卡同口径） */}
                 {genLabel(hasDeep, genDeep.isPending)}
               </button>
             </div>
             {/* 深学卡生成失败提示 */}
-            {genDeep.isError && <p className="mb-1.5 text-xs text-destructive">生成失败：{errMsg(genDeep.error)}</p>}
-            {deep.isLoading ? (
-              <p className="text-xs text-muted-foreground">装载中…</p>
-            ) : deep.data?.etymology ? (
-              <div className="rounded-md bg-muted/40 p-3 text-xs">
-                {/* 词源概述 */}
-                <p className="text-sm">{deep.data.etymology.origin}</p>
-                {/* 构词成分（拓扑根节点） */}
-                {deep.data.etymology.roots.length > 0 && (
-                  <div className="mt-2 border-l-2 border-primary/40 pl-3">
-                    {deep.data.etymology.roots.map((r, i) => (
-                      <p key={i}>
-                        <span className="font-serif font-medium">{r.part}</span>
-                        <span className="text-muted-foreground"> — {r.meaning}</span>
-                        {r.lang && <span className="ml-1 text-[10px] text-ochre">（{r.lang}）</span>}
-                      </p>
-                    ))}
-                  </div>
-                )}
-                {/* 同源词 */}
-                {deep.data.etymology.related.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {deep.data.etymology.related.map((r, i) => (
-                      <span key={i} className="rounded-full bg-background px-2 py-0.5" title={r.relation}>
-                        {r.word}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {/* 仿写构架 */}
-                {deep.data?.frames && deep.data.frames.length > 0 && (
-                  <div className="mt-3 border-t border-border pt-2">
-                    <p className="mb-1 text-[11px] text-ochre">仿写构架</p>
-                    {deep.data.frames.map((f, i) => (
-                      <p key={i} className="font-serif">
-                        {f.pattern}
-                        {f.tip && <span className="ml-2 font-sans text-[11px] text-muted-foreground">{f.tip}</span>}
-                      </p>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <p className="text-xs text-muted-foreground">尚未生成（需在设置页配置 LLM 档案）</p>
+            {genDeep.isError && (
+              <p role="alert" className="mb-1.5 text-label-md text-destructive">
+                生成失败：{errMsg(genDeep.error)}
+              </p>
             )}
+            {/* 卡体四态早返回（装载中/失败/内容/空态），不嵌套三元 */}
+            {(() => {
+              if (deep.isLoading) return <p className="text-body-sm text-on-surface-variant">装载中…</p>;
+              if (deep.isError) {
+                /* 查询失败 ≠ 尚未生成：如实报错，否则用户会去点一次注定无功的生成 */
+                return (
+                  <p role="alert" className="text-body-sm text-destructive">
+                    深学数据装载失败：{errMsg(deep.error)}
+                  </p>
+                );
+              }
+              if (!deep.data?.etymology) {
+                return (
+                  <p className="text-body-sm text-on-surface-variant">尚未生成（需在设置页配置 LLM 档案）</p>
+                );
+              }
+              return (
+                /* 深学内容面板（浅卡） */
+                <div className="rounded-sm bg-surface-container-low p-3 text-body-sm">
+                  {/* 词源概述 */}
+                  <p className="text-body-md text-on-surface">{deep.data.etymology.origin}</p>
+                  {/* 构词成分（拓扑根节点） */}
+                  {deep.data.etymology.roots.length > 0 && (
+                    <div className="mt-2 border-l-2 border-shell-seal/40 pl-3">
+                      {deep.data.etymology.roots.map((r, i) => (
+                        /* 单个构词成分：词素 — 含义（语种注） */
+                        <p key={i}>
+                          <span className="font-serif font-medium text-on-surface">{r.part}</span>
+                          <span className="text-on-surface-variant"> — {r.meaning}</span>
+                          {r.lang && <span className="ml-1 text-label-sm text-outline">（{r.lang}）</span>}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                  {/* 同源词 chip 排 */}
+                  {deep.data.etymology.related.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {deep.data.etymology.related.map((r, i) => (
+                        /* 同源词 chip（悬停看关系） */
+                        <span
+                          key={i}
+                          className="rounded-sm bg-surface-container-lowest px-2 py-0.5 text-on-surface"
+                          title={r.relation}
+                        >
+                          {r.word}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {/* 仿写构架 */}
+                  {deep.data?.frames && deep.data.frames.length > 0 && (
+                    <div className="mt-3 border-t border-surface-container-high pt-2">
+                      {/* 小节标签 */}
+                      <p className="mb-1 text-label-sm text-outline">仿写构架</p>
+                      {deep.data.frames.map((f, i) => (
+                        /* 单条构架：句式 + 提示 */
+                        <p key={i} className="font-serif text-on-surface">
+                          {f.pattern}
+                          {f.tip && <span className="ml-2 font-sans text-label-sm text-on-surface-variant">{f.tip}</span>}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           {/* 我的笔记 */}
-          <div className="mb-3">
+          <div className="mb-4">
             <div className="mb-1.5 flex items-center justify-between">
-              <h4 className="text-xs font-medium text-muted-foreground">我的笔记</h4>
+              {/* 小节标题 */}
+              <h4 className="text-title-sm text-on-surface">我的笔记</h4>
               {editNote ? (
-                <span className="flex gap-2 text-xs">
-                  <button onClick={() => saveNote.mutate()} disabled={saveNote.isPending} className="rounded bg-primary px-2.5 py-1 text-primary-foreground">
+                /* 编辑态：保存（主）+ 取消（次） */
+                <span className="flex gap-2">
+                  {/* 保存笔记 */}
+                  <button
+                    onClick={() => saveNote.mutate()}
+                    disabled={saveNote.isPending}
+                    className={PRIMARY_BTN_SM}
+                  >
+                    <span aria-hidden className="material-symbols-outlined text-sm">
+                      {saveNote.isPending ? 'hourglass_top' : 'check'}
+                    </span>
                     保存
                   </button>
-                  <button onClick={() => setEditNote(false)} className="rounded border border-border px-2.5 py-1">
+                  {/* 取消编辑（放弃未保存改动） */}
+                  <button onClick={() => setEditNote(false)} className={SECONDARY_BTN_SM}>
                     取消
                   </button>
                 </span>
               ) : (
+                /* 预览态：编辑入口 */
                 <button
                   onClick={() => {
                     setNote(word.noteMd ?? '');
                     setEditNote(true);
                   }}
-                  className="rounded border border-border px-2.5 py-1 text-xs"
+                  className={SECONDARY_BTN_SM}
                 >
+                  <span aria-hidden className="material-symbols-outlined text-sm">edit</span>
                   编辑
                 </button>
               )}
             </div>
+            {/* 笔记保存失败就地提示（不退出编辑态，输入不丢） */}
+            {saveNote.isError && (
+              <p role="alert" className="mb-1.5 text-label-md text-destructive">
+                笔记保存失败：{errMsg(saveNote.error)}
+              </p>
+            )}
             {editNote ? (
+              /* Markdown 编辑器 */
               <textarea
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="Markdown 笔记…"
-                className="min-h-24 w-full rounded border border-input bg-background p-2 font-mono text-xs"
+                aria-label="笔记编辑"
+                className={`${INPUT_CLS} min-h-24 w-full p-3 font-mono text-base`}
               />
             ) : (
+              /* Markdown 预览 */
               <MarkdownView source={word.noteMd} />
             )}
           </div>
+
           {/* AI 笔记 */}
           <div>
             <div className="mb-1.5 flex items-center justify-between">
-              <h4 className="text-xs font-medium text-muted-foreground">AI 笔记</h4>
+              {/* 小节标题 */}
+              <h4 className="text-title-sm text-on-surface">AI 笔记</h4>
               {/* AI 笔记生成按钮（pending 全程禁用，防重复建任务） */}
-              <button
-                onClick={onGenNote}
-                disabled={notePending}
-                className="flex items-center gap-1 rounded border border-secondary/50 px-2.5 py-1 text-xs text-secondary disabled:opacity-50"
-              >
-                <span className="material-symbols-outlined text-sm">auto_awesome</span>
+              <button onClick={onGenNote} disabled={notePending} className={genBtnCls(word.aiNoteStatus === 'ready', notePending)}>
+                <span aria-hidden className="material-symbols-outlined text-sm">
+                  {notePending ? 'hourglass_top' : 'auto_awesome'}
+                </span>
                 {noteLabel}
               </button>
             </div>
             {/* AI 笔记生成失败提示 */}
-            {noteError && <p className="mb-1.5 text-xs text-destructive">生成失败：{noteError}</p>}
+            {noteError && (
+              <p role="alert" className="mb-1.5 text-label-md text-destructive">
+                生成失败：{noteError}
+              </p>
+            )}
             {word.aiNoteStatus === 'pending' ? (
-              <p className="text-xs text-primary">AI 笔记生成中…（可在本页等待，或稍后回来查看）</p>
+              /* 生成中（任务在途，可留在此页等或稍后回看） */
+              <p className="text-body-sm text-ochre">AI 笔记生成中…（可在本页等待，或稍后回来查看）</p>
             ) : word.aiNoteMd ? (
+              /* 已生成：Markdown 渲染 */
               <MarkdownView source={word.aiNoteMd} />
             ) : (
-              <p className="text-xs text-muted-foreground">尚未生成（需在设置页配置 LLM 档案）</p>
+              /* 尚未生成 */
+              <p className="text-body-sm text-on-surface-variant">尚未生成（需在设置页配置 LLM 档案）</p>
             )}
           </div>
         </div>

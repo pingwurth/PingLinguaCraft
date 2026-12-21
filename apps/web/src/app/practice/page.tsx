@@ -1,14 +1,15 @@
 'use client';
 
 /**
- * 演练场页（底部导航「演练」入口）
+ * 演练场页（底部导航「演练闯关」入口）
  *
  * 可练习材料的快捷入口（字幕就绪即可听写/跟读/测验）+ 全局错题回顾；
  * 顶部挂 FSRS-6 智能复习入口（M4 已交付，跳 /review）。
+ * 视觉：案头壳稿冷灰词汇，入口行卡与首页材料行卡同构（白卡 + 图标块 + 标题/元信息）。
  */
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
@@ -28,6 +29,43 @@ interface GlobalWrong {
   questionJson: string;
   userAnswer: string | null;
   createdAt: string;
+}
+
+/**
+ * 入口行卡（复习入口 / 可练习材料共用形态：图标块 + 标题 + 元信息 + 右侧箭头）
+ * @param props.href     跳转地址
+ * @param props.icon     图标名（Material Symbols ligature）
+ * @param props.title    标题
+ * @param props.meta     元信息（注脚色）
+ * @param props.trailing 标题右侧附加内容（可空）
+ */
+function EntryRow({ href, icon, title, meta, trailing }: { href: string; icon: string; title: string; meta: string; trailing?: ReactNode }) {
+  return (
+    /* 行卡：白卡 + 悬浮加深投影（整行皆链接） */
+    <Link
+      href={href}
+      className="flex items-center gap-4 rounded-[8px] bg-surface-container-lowest p-4 shadow-sm transition-shadow hover:shadow-md md:p-5"
+    >
+      {/* 来源图标块（压印底 + 深朱图标） */}
+      <span
+        aria-hidden
+        className="flex size-12 shrink-0 items-center justify-center rounded-sm bg-surface-container text-shell-seal"
+      >
+        <span className="material-symbols-outlined text-[26px]">{icon}</span>
+      </span>
+      {/* 标题 + 元信息 */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-title-sm text-on-surface">{title}</span>
+        <span className="mt-0.5 text-body-sm text-outline">{meta}</span>
+      </div>
+      {/* 附加内容（可空） */}
+      {trailing}
+      {/* 进入箭头 */}
+      <span aria-hidden className="material-symbols-outlined shrink-0 text-[22px] text-outline">
+        chevron_right
+      </span>
+    </Link>
+  );
 }
 
 /**
@@ -81,105 +119,159 @@ export default function PracticePage() {
   });
 
   return (
-    /* 页面容器 */
-    <div className="mx-auto w-full max-w-4xl px-5 py-6 md:px-12 md:py-10">
-      <header className="mb-6">
-        <h2 className="font-serif text-2xl md:text-3xl">演练场</h2>
-        <p className="mt-1 text-sm text-ochre">听写 · 跟读 · 测验 —— 进入材料的练习标签页开始</p>
-      </header>
+    /* 页面容器：与首页同款冷灰页底；内容窄列 */
+    <div className="w-full bg-surface px-5 py-6 md:px-10 md:py-10 md:pb-16">
+      <div className="mx-auto w-full max-w-4xl">
+        {/* 页头：小签 + 衬线大标 + 副标 */}
+        <header className="mb-6 flex flex-col gap-1">
+          {/* 卷首小签 */}
+          <span className="self-start rounded-xl bg-surface-container-high px-2 py-0.5 text-label-sm uppercase tracking-widest text-on-surface-variant">
+            演练闯关 · 听写跟读测验
+          </span>
+          {/* 页标题 */}
+          <h1 className="font-serif text-headline-md font-normal tracking-tight text-on-surface md:text-headline-lg">
+            演练场
+          </h1>
+          {/* 副标 */}
+          <p className="text-body-sm text-on-surface-variant">听写 · 跟读 · 测验 —— 进入材料的练习标签页开始</p>
+        </header>
 
-      {/* 智能复习入口（M4：FSRS-6，需求 18） */}
-      <ReviewEntry />
-
-      {/* 可练习材料列表 */}
-      {recent.isLoading ? (
-        <p className="py-12 text-center text-sm text-muted-foreground">装载中…</p>
-      ) : (recent.data ?? []).length === 0 ? (
-        <div className="deckle rounded-md border border-dashed bg-card/50 py-14 text-center">
-          <p className="font-serif">暂无可练习的材料</p>
-          <p className="mt-1 text-xs text-muted-foreground">导入音视频或文本（字幕就绪后即可演练）</p>
-          <Link href="/import" className="mt-4 inline-block rounded-md bg-primary px-5 py-2 text-sm text-primary-foreground">
-            去导入
-          </Link>
+        {/* 智能复习入口（M4：FSRS-6，需求 18） */}
+        <div className="mb-6">
+          <ReviewEntry />
         </div>
-      ) : (
-        <div className="flex flex-col gap-2">
-          {(recent.data ?? []).map((m) => (
+
+        {/* 可练习材料列表（三态分离：装载 / 失败 / 空 / 列表） */}
+        {recent.isLoading ? (
+          /* 装载中 */
+          <p className="py-12 text-center text-body-sm text-on-surface-variant">装载中…</p>
+        ) : recent.isError ? (
+          /* 装载失败（失败 ≠ 空） */
+          <p className="py-12 text-center text-body-sm text-destructive">
+            可练习材料装载失败：{recent.error.message}
+          </p>
+        ) : (recent.data ?? []).length === 0 ? (
+          /* 空态：首页空态惯用语 */
+          <section className="flex flex-col items-center justify-center rounded-[8px] border border-dashed border-outline-variant/60 bg-surface-container-lowest/50 px-6 py-16 text-center">
+            {/* 空态图标 */}
+            <span aria-hidden className="material-symbols-outlined mb-3 text-4xl text-outline">
+              sports_esports
+            </span>
+            {/* 空态标题 */}
+            <p className="font-serif text-lg text-on-surface">暂无可练习的材料</p>
+            {/* 空态引导 */}
+            <p className="mt-1 max-w-sm text-body-sm text-on-surface-variant">
+              导入音视频或文本（字幕就绪后即可演练）
+            </p>
+            {/* 去导入：主按钮 */}
             <Link
-              key={m.id}
-              href={`/material/${m.id}`}
-              className="deckle flex items-center gap-3 rounded-md border bg-card px-4 py-3 transition-colors hover:bg-accent/60"
+              href="/import"
+              className="mt-4 flex items-center gap-1.5 rounded-sm bg-shell-seal px-4 py-2 text-title-sm text-on-shell-seal transition-colors hover:bg-primary"
             >
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-serif text-base">{m.title}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {m.collectionName} · {m.sentenceCount ?? '—'} 句
-                </p>
-              </div>
-              <span className="material-symbols-outlined text-xl text-ochre">chevron_right</span>
+              <span aria-hidden className="material-symbols-outlined text-lg">add</span>
+              去导入
             </Link>
-          ))}
-        </div>
-      )}
-
-      {/* 全局错题入口 */}
-      <section className="mt-8">
-        <button
-          onClick={() => setShowWrong((v) => !v)}
-          className="deckle flex w-full items-center justify-between rounded-md border bg-card px-4 py-3 text-sm"
-        >
-          <span className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-lg text-primary">history</span>
-            最近错题回顾
-          </span>
-          <span className="material-symbols-outlined text-lg text-muted-foreground">
-            {showWrong ? 'expand_less' : 'expand_more'}
-          </span>
-        </button>
-        {showWrong && (
-          <div className="mt-2 flex flex-col gap-2">
-            {recentWrong.isLoading ? (
-              <p className="p-3 text-xs text-muted-foreground">装载中…</p>
-            ) : (recentWrong.data ?? []).length === 0 ? (
-              <p className="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">
-                没有错题记录（先去测验标签页做一套题）
-              </p>
-            ) : (
-              (recentWrong.data ?? []).map((w, i) => {
-                // 渲染期 JSON.parse 逐条防护：单行脏数据（历史手工改动/截断）不再炸整页
-                let q: { stem?: string; sentence?: string; question?: string } = {};
-                try {
-                  q = JSON.parse(w.questionJson) as typeof q;
-                } catch {
-                  q = {};
-                }
-                return (
-                  <Link
-                    key={i}
-                    href={`/material/${w.materialId}`}
-                    className="deckle rounded-md border bg-card p-3 text-xs"
-                  >
-                    <p className="line-clamp-2">
-                      <span className="mr-1 text-ochre">[{w.type === 'choice' ? '选择' : w.type === 'cloze' ? '填空' : '问答'}]</span>
-                      {q.stem ?? q.sentence ?? q.question}
-                    </p>
-                    {/* self-ok = 问答题自评「我掌握了」（QuizTab 同款语义），非未掌握 */}
-                    {w.userAnswer && <p className="mt-1 text-destructive">你的作答：{w.userAnswer === 'self-ok' ? '（自评已掌握）' : w.userAnswer}</p>}
-                  </Link>
-                );
-              })
-            )}
+          </section>
+        ) : (
+          /* 材料入口行卡列表 */
+          <div className="flex flex-col gap-3">
+            {(recent.data ?? []).map((m) => (
+              <EntryRow
+                key={m.id}
+                href={`/material/${m.id}`}
+                icon="menu_book"
+                title={m.title}
+                meta={`${m.collectionName} · ${m.sentenceCount ?? '—'} 句`}
+              />
+            ))}
           </div>
         )}
-      </section>
 
-      <p className="mt-8 text-[11px] text-muted-foreground">更多练习方式（跟读评分、闯关）随材料页陆续就位。</p>
+        {/* 全局错题入口（手风琴：点表头展开 / 收起） */}
+        <section className="mt-8">
+          {/* 手风琴表头 */}
+          <button
+            type="button"
+            aria-expanded={showWrong}
+            onClick={() => setShowWrong((v) => !v)}
+            className="flex w-full items-center gap-3 rounded-[8px] bg-surface-container-lowest px-4 py-3 text-left shadow-sm transition-shadow hover:shadow-md"
+          >
+            {/* 表头图标 */}
+            <span aria-hidden className="material-symbols-outlined text-lg text-shell-seal">
+              history
+            </span>
+            {/* 表头标题 */}
+            <span className="flex-1 text-title-sm text-on-surface">最近错题回顾</span>
+            {/* 展开箭头（展开时翻转） */}
+            <span
+              aria-hidden
+              className={`material-symbols-outlined text-lg text-outline transition-transform ${showWrong ? 'rotate-180' : ''}`}
+            >
+              expand_more
+            </span>
+          </button>
+          {showWrong && (
+            <div className="mt-2 flex flex-col gap-2">
+              {recentWrong.isLoading ? (
+                /* 装载中 */
+                <p className="p-3 text-center text-body-sm text-on-surface-variant">错题装载中…</p>
+              ) : recentWrong.isError ? (
+                /* 装载失败 */
+                <p className="p-3 text-center text-body-sm text-destructive">
+                  错题装载失败：{recentWrong.error.message}
+                </p>
+              ) : (recentWrong.data ?? []).length === 0 ? (
+                /* 空态 */
+                <p className="rounded-sm border border-dashed border-outline-variant/60 p-4 text-center text-body-sm text-on-surface-variant">
+                  没有错题记录（先去测验标签页做一套题）
+                </p>
+              ) : (
+                /* 错题条目卡 */
+                (recentWrong.data ?? []).map((w, i) => {
+                  // 渲染期 JSON.parse 逐条防护：单行脏数据（历史手工改动/截断）不再炸整页
+                  let q: { stem?: string; sentence?: string; question?: string } = {};
+                  try {
+                    q = JSON.parse(w.questionJson) as typeof q;
+                  } catch {
+                    q = {};
+                  }
+                  return (
+                    <Link
+                      key={i}
+                      href={`/material/${w.materialId}`}
+                      className="block rounded-[8px] bg-surface-container-lowest p-3 shadow-sm transition-shadow hover:shadow-md"
+                    >
+                      {/* 题干（题型标签 + 题面） */}
+                      <p className="line-clamp-2 text-body-sm text-on-surface">
+                        <span className="mr-1 text-outline">
+                          [{w.type === 'choice' ? '选择' : w.type === 'cloze' ? '填空' : '问答'}]
+                        </span>
+                        {q.stem ?? q.sentence ?? q.question}
+                      </p>
+                      {/* 你的作答（self-ok = 问答题自评「我掌握了」，非未掌握） */}
+                      {w.userAnswer && (
+                        <p className="mt-1 text-label-sm text-destructive">
+                          你的作答：{w.userAnswer === 'self-ok' ? '（自评已掌握）' : w.userAnswer}
+                        </p>
+                      )}
+                    </Link>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* 脚注 */}
+        <p className="mt-8 text-label-sm text-outline">更多练习方式（跟读评分、闯关）随材料页陆续就位。</p>
+      </div>
     </div>
   );
 }
 
-
-/** 智能复习入口（到期/新词统计 + 进入复习） */
+/**
+ * 智能复习入口（到期/新词统计 + 进入复习）
+ */
 function ReviewEntry() {
   // statsOnly=1 短路：只取三个统计数字，不建队/不取干扰池（那是复习页的活）
   const stats = useQuery({
@@ -189,18 +281,11 @@ function ReviewEntry() {
   });
   const s = stats.data?.stats;
   return (
-    <Link
+    <EntryRow
       href="/review"
-      className="deckle mb-6 flex items-center gap-4 rounded-md border bg-card p-4 transition-colors hover:bg-accent/60"
-    >
-      <span className="material-symbols-outlined text-3xl text-primary">psychology</span>
-      <div className="flex-1">
-        <p className="font-serif text-base">智能复习 · 记忆轮转</p>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          {s ? `${s.dueCount} 词到期 · ${s.newCount} 新词待记 · 词库 ${s.totalWords}` : 'FSRS-6 调度的多题型训练'}
-        </p>
-      </div>
-      <span className="material-symbols-outlined text-2xl text-ochre">chevron_right</span>
-    </Link>
+      icon="self_improvement"
+      title="智能复习 · 记忆轮转"
+      meta={s ? `${s.dueCount} 词到期 · ${s.newCount} 新词待记 · 词库 ${s.totalWords}` : 'FSRS-6 调度的多题型训练'}
+    />
   );
 }

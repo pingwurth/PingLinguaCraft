@@ -60,15 +60,18 @@ export function SearchResultList({
      打乱语义，故状态行显式声明 status 角色） */
   if (error) {
     return (
-      <p role="status" className="px-3 py-6 text-center text-[13px] text-destructive">检索失败：{error}</p>
+      /* 检索失败态：如实报错（失败 ≠ 空命中） */
+      <p role="status" className="px-3 py-6 text-center text-body-sm text-destructive">检索失败：{error}</p>
     );
   }
   if (loading) {
-    return <p role="status" className="px-3 py-6 text-center text-[13px] text-muted-foreground">检索中…</p>;
+    /* 检索中态 */
+    return <p role="status" className="px-3 py-6 text-center text-body-sm text-on-surface-variant">检索中…</p>;
   }
   if (hits.length === 0) {
     return (
-      <p role="status" className="px-3 py-6 text-center text-[13px] text-muted-foreground">
+      /* 空命中态 */
+      <p role="status" className="px-3 py-6 text-center text-body-sm text-on-surface-variant">
         未检得相关卷帙或名篇
       </p>
     );
@@ -84,6 +87,7 @@ export function SearchResultList({
    * @param idx  全列表索引（键盘游标/option id 连续）
    */
   const renderRow = (hit: SearchHitItem, idx: number) => (
+    /* 命中行：键盘游标 / 悬停高亮 = 压印底 */
     <Link
       key={hit.key}
       id={optionId(idPrefix, idx)}
@@ -92,11 +96,14 @@ export function SearchResultList({
       href={hit.href}
       onClick={() => onSelect(hit.href)}
       onMouseEnter={() => onHover?.(idx)}
-      className={`flex items-center gap-2.5 px-3 py-2.5 ${activeIndex === idx ? 'bg-accent' : ''}`}
+      className={`flex items-center gap-2.5 px-3 py-2.5 ${activeIndex === idx ? 'bg-surface-container-low' : ''}`}
     >
-      <span className="material-symbols-outlined shrink-0 text-lg text-primary">{hit.icon}</span>
-      <span className="min-w-0 flex-1 truncate text-sm">{hit.title}</span>
-      <span className="shrink-0 text-[11px] text-muted-foreground">{hit.meta}</span>
+      {/* 命中类型图标（卷 / 来源；纯图形，不进可访问名称） */}
+      <span aria-hidden className="material-symbols-outlined shrink-0 text-lg text-shell-seal">{hit.icon}</span>
+      {/* 标题 */}
+      <span className="min-w-0 flex-1 truncate text-body-md text-on-surface">{hit.title}</span>
+      {/* 右侧元信息（篇数 / 所属集 · 字幕状态） */}
+      <span className="shrink-0 text-label-sm text-outline">{hit.meta}</span>
     </Link>
   );
 
@@ -105,7 +112,7 @@ export function SearchResultList({
       {/* 材料集分区（group + aria-labelledby：listbox 的合法分组语义） */}
       {collections.length > 0 ? (
         <div role="group" aria-labelledby={`${idPrefix}-group-collections`} className="py-1">
-          <p id={`${idPrefix}-group-collections`} className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-widest text-ochre">
+          <p id={`${idPrefix}-group-collections`} className="px-3 pb-1 pt-2 text-label-sm uppercase tracking-widest text-outline">
             材料集
           </p>
           {collections.map((hit, i) => renderRow(hit, i))}
@@ -114,7 +121,7 @@ export function SearchResultList({
       {/* 材料分区（列表索引接在材料集之后，键盘游标连续） */}
       {materials.length > 0 ? (
         <div role="group" aria-labelledby={`${idPrefix}-group-materials`} className="py-1">
-          <p id={`${idPrefix}-group-materials`} className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-widest text-ochre">
+          <p id={`${idPrefix}-group-materials`} className="px-3 pb-1 pt-2 text-label-sm uppercase tracking-widest text-outline">
             名篇材料
           </p>
           {materials.map((hit, i) => renderRow(hit, collectionCount + i))}

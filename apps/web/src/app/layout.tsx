@@ -44,12 +44,13 @@ export const metadata: Metadata = {
 };
 
 /** 视口配置：cover 铺满刘海屏；不禁用缩放（WCAG 1.4.4——放大字幕是刚需，
- *  播放页防误触由播放器控件层自行处理，不做全局禁缩放） */
+ *  播放页防误触由播放器控件层自行处理，不做全局禁缩放）。
+ *  主题色 = 案头冷灰页底（与 PWA manifest、页面容器同一色，状态栏不露异色） */
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
-  themeColor: '#fbf9f5',
+  themeColor: '#f9f9fc',
 };
 
 /**

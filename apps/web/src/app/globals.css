@@ -1,14 +1,17 @@
 /*
  * PingLinguaCraft 全局样式与设计 token 层
  *
- * 将 docs/ui/editorial_zen_paper/DESIGN.md 的「Editorial & Zen Paper（纸墨禅意）」
- * 设计系统映射为 Tailwind CSS v4 的 CSS-first 主题：
- * - 暖纸底色分层（书桌 #FBF9F5 / 纸卡 #F5F1E8 / 压印 #EDE8DF）
- * - 朱砂印泥主色 #B91C1C（焦点动作、学习里程碑）
- * - 竹青茶色辅色 #3F6212（掌握确认、正确反馈、进度）
- * - 墨色文本 #1E2022（浓墨）与 #4B4F54（次级）
- * - 1px 书边细线 #E3DDD2 代替投影；圆角 4px（书页裁切感）
- * 深浅色：当前设计稿全部为浅色纸墨风，深色模式后续里程碑再加。
+ * 全站唯一页面色板 = 「案头壳稿」冷灰色板（Material 3 surface 容器族），配色与
+ * 交互风格以首页（案头今研）为基准，所有页面与组件一律消费本组 token：
+ * - 冷灰页底 #F9F9FC + 容器族五阶（纯白白卡 / #F3F3F6 浅卡 / … #E2E2E5 最高阶）
+ * - 深朱印泥 #93000B（shell-seal：主操作按钮、活动高亮）/ 竹青 #456818（shell-bamboo：
+ *   掌握确认、正确反馈、进度）
+ * - 浓墨文本 #1A1C1E（on-surface）与赭褐次级文本 / #8F6F6C outline（注脚弱化）
+ * - 白卡 8px 圆角 + 柔和投影；按钮 / 输入 / chip 2px 圆角（替代旧纸墨 1px 书边细线）
+ * shadcn/ui 约定的语义 token（--background / --card / --muted / --accent / --border /
+ * --input…）保留命名，取值改为冷灰对应阶的别名——未来用 shadcn CLI 添加组件时可直接
+ * 复用，且不会再引入第二套（暖纸）色板。
+ * 深浅色：当前设计稿全部为浅色，深色模式后续里程碑再加。
  */
 
 /* 导入 Tailwind v4（含 preflight 与工具类） */
@@ -16,47 +19,49 @@
 
 /* ---------------------------------------------------------------------------
  * 语义 token（shadcn/ui 约定的 CSS 变量）
- * 命名与 shadcn 保持一致，未来用 shadcn CLI 添加组件时可直接复用
+ * 命名与 shadcn 保持一致，未来用 shadcn CLI 添加组件时可直接复用；
+ * 取值是「案头壳稿」冷灰色板对应阶的别名（全站单一色板，见文件头）
  * ------------------------------------------------------------------------- */
 :root {
-  /* 书桌底色：暖象牙纸 */
-  --background: #fbf9f5;
-  --foreground: #1e2022; /* 浓墨主文本（不用纯黑） */
+  /* 页底：案头桌面底（= --surface） */
+  --background: #f9f9fc;
+  --foreground: #1a1c1e; /* 浓墨主文本（= --on-surface，不用纯黑） */
 
-  /* 纸卡层：压制纸浆羊皮纸 */
-  --card: #f5f1e8;
-  --card-foreground: #1e2022;
+  /* 纸卡层：纯白白卡（= --surface-container-lowest） */
+  --card: #ffffff;
+  --card-foreground: #1a1c1e;
 
-  /* 压印层：风化纤维（输入框、引用块底色） */
-  --muted: #ede8df;
-  --muted-foreground: #4b4f54; /* 次级支持文本 */
+  /* 压印层：低阶容器（= --surface-container-low） */
+  --muted: #f3f3f6;
+  --muted-foreground: #5b403d; /* 次级支持文本（= --on-surface-variant） */
 
   /* 焦点环：浓墨细环（拒绝蓝色光晕） */
-  --ring: #1e2022;
+  --ring: #1a1c1e;
 
-  /* 朱砂印泥：主操作按钮、活动高亮、学习里程碑 */
+  /* 朱砂印泥：深朱主按钮的 hover 态（--primary-hover 的印泥按压深朱）与任务进度条填充；
+     业务界面的主操作实底一律用下方 --shell-seal */
   --primary: #b91c1c;
   --primary-foreground: #fbf9f5;
   --primary-hover: #991b1b; /* 印泥按压后的深朱 */
 
-  /* 竹青茶色：掌握确认、正确反馈、温和进度 */
+  /* 竹青茶色：保留给 shadcn 组件；业务界面的正确反馈 / 进度用下方 --shell-bamboo */
   --secondary: #3f6212;
   --secondary-foreground: #fbf9f5;
 
-  /* 强调底色（悬停淡染、选中染纸） */
-  --accent: #f0ede4;
-  --accent-foreground: #1e2022;
+  /* 强调底（悬停染底、选中染纸）= 中阶容器 */
+  --accent: #eeeef0;
+  --accent-foreground: #1a1c1e;
 
   /* 破坏性操作（删除等） */
   --destructive: #ba1a1a;
   --destructive-foreground: #fbf9f5;
 
-  /* 输入框描边：原稿纸格线 */
-  --input: #d6cebf;
-  /* 书边细线：装订折痕（卡片/分隔线统一用色） */
-  --border: #e3ddd2;
+  /* 输入框描边 = 高阶容器 */
+  --input: #e8e8ea;
+  /* 书边线：分隔线统一用色 = 最高阶容器 */
+  --border: #e2e2e5;
 
-  /* 赭褐色：文学性元数据、章节标签、译文标题 */
+  /* 赭褐色：处理中提示（任务进度文案） */
   --ochre: #8c7b65;
 
   /* 遮罩层：浓墨半透（由 --foreground 派生，墨色调整自动跟随；弹窗/浮层统一用色） */
@@ -66,10 +71,8 @@
   --radius: 0.25rem;
 
   /* ---------------------------------------------------------------------------
-   * 案头壳稿色板（docs/ui/stitch_.../linguacraft_16）——壳层与冷灰页面共用
-   * Material 3 surface 容器族（冷调灰阶）+ 深朱印泥 + 竹青。与上方暖纸 token 并存：
-   * 壳层组件（AppShell 侧栏 / TopBar 顶栏）与冷灰风格页面（首页/藏经阁/导入向导/精读页）
-   * 消费本组 token，其余页面主体仍走暖纸 token。
+   * 案头壳稿色板（docs/ui/stitch_.../linguacraft_16）——全站页面与壳层共用
+   * Material 3 surface 容器族（冷调灰阶）+ 深朱印泥 + 竹青。
    * ------------------------------------------------------------------------ */
   /* 案头桌面底（顶栏毛玻璃基色） */
   --surface: #f9f9fc;
@@ -108,6 +111,7 @@
  * 生成 bg-background / text-foreground / border-border / bg-primary 等工具类
  * ------------------------------------------------------------------------- */
 @theme inline {
+  /* shadcn 语义 token 的工具类映射（取值见 :root——冷灰色板别名） */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -333,6 +337,79 @@ button.bg-primary:not(:disabled):active {
   font-weight: 100 700;
   src: url('/fonts/material-symbols-outlined.woff2') format('woff2');
   font-display: block;
+}
+
+/* ---------------------------------------------------------------------------
+ * Markdown 渲染排版（.md-view：句子笔记 / AI 解析 / AI 笔记 / 侍读消息共用）
+ * 冷灰压印引用块 + 衬线标题 + 列表圆点（Tailwind preflight 清掉了列表符号与块间距）
+ * ------------------------------------------------------------------------- */
+@layer components {
+  .md-view > * + * {
+    margin-top: 0.5rem;
+  }
+  .md-view ul {
+    margin: 0.25rem 0;
+    padding-left: 1.25rem;
+    list-style: disc;
+  }
+  .md-view ol {
+    margin: 0.25rem 0;
+    padding-left: 1.25rem;
+    list-style: decimal;
+  }
+  .md-view h1,
+  .md-view h2,
+  .md-view h3,
+  .md-view h4 {
+    margin-top: 0.75rem;
+    font-family: var(--font-serif);
+    font-size: 1rem;
+    line-height: 1.5;
+    color: var(--on-surface);
+  }
+  .md-view h1 {
+    font-size: 1.125rem;
+  }
+  /* 引用块：深朱左线 + 浅卡底 */
+  .md-view blockquote {
+    border-left: 2px solid var(--shell-seal);
+    background: var(--surface-container-low);
+    padding: 0.25rem 0.75rem;
+    color: var(--on-surface-variant);
+  }
+  .md-view code {
+    font-family: ui-monospace, monospace;
+    font-size: 0.875em;
+    background: var(--surface-container-low);
+    padding: 0 0.25rem;
+    border-radius: 2px;
+  }
+  .md-view pre {
+    background: var(--surface-container-low);
+    padding: 0.75rem;
+    border-radius: 2px;
+    overflow-x: auto;
+  }
+  .md-view pre code {
+    background: none;
+    padding: 0;
+  }
+  .md-view a {
+    color: var(--shell-seal);
+    text-decoration: underline;
+  }
+  .md-view table {
+    border-collapse: collapse;
+  }
+  .md-view th,
+  .md-view td {
+    border: 1px solid var(--surface-container-high);
+    padding: 0.25rem 0.5rem;
+  }
+  .md-view hr {
+    margin: 0.75rem 0;
+    border-color: var(--surface-container-high);
+  }
 }
 
 /* ---------------------------------------------------------------------------

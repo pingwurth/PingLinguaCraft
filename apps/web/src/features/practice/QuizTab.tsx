@@ -5,19 +5,21 @@
  *
  * 流程：生成（LLM 任务，轮询进度）→ 作答（逐题交互）→ 交卷判分（服务端）
  * → 问答自评（对照参考答案「掌握/未掌握」，两段式）→ 成绩与解析 → 错题回顾。
+ * 重新出题会替换当前测验，走共享确认弹窗（ConfirmDialog）二次确认。
  */
 
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { api } from '@/lib/api';
-import { INPUT_CLS } from '@/lib/ui-classes';
+import { INPUT_CLS, PRIMARY_BTN_SM } from '@/lib/ui-classes';
 
 /**
  * 选择题选项钮着色（交卷判对 → 误选 → 已选 → 默认；早返回拍平多态，
  * 底色/文字色一处给全不在元素上重复）
  */
 function optionTone(right: boolean, wrongPick: boolean, picked: boolean): string {
-  if (right) return 'border-secondary bg-secondary/5 text-secondary';
+  if (right) return 'border-shell-bamboo bg-shell-bamboo/10 text-shell-bamboo';
   if (wrongPick) return 'border-destructive bg-destructive/5 text-destructive';
   if (picked) return 'border-shell-seal bg-primary-fixed/50 text-shell-seal';
   return 'border-surface-container-high text-on-surface hover:bg-surface-container-low';
@@ -63,6 +65,8 @@ export function QuizTab({ materialId }: { materialId: number }) {
   /** 问答自评结果（attemptId → 是否掌握） */
   const [selfChecks, setSelfChecks] = useState<Record<number, boolean>>({});
   const [showWrong, setShowWrong] = useState(false);
+  /** 重新出题确认弹窗开关（替换当前测验前二次确认） */
+  const [askRegen, setAskRegen] = useState(false);
   /** 生成任务 id（非空即轮询中） */
   const [genJobId, setGenJobId] = useState<string | null>(null);
   const [genStatus, setGenStatus] = useState<{ status: string; progress: number; message: string | null } | null>(null);
@@ -213,7 +217,7 @@ export function QuizTab({ materialId }: { materialId: number }) {
         <span className="shrink-0 whitespace-nowrap text-label-md text-outline">{quizQuery.data.quiz.provider ?? ''}</span>
         <button
           onClick={() => {
-            if (!generating && confirm('重新生成将替换当前测验（作答记录保留），确定？')) generate.mutate();
+            if (!generating) setAskRegen(true);
           }}
           disabled={generating}
           className="ml-auto shrink-0 whitespace-nowrap rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40"
@@ -227,7 +231,7 @@ export function QuizTab({ materialId }: { materialId: number }) {
 
       {/* 成绩条（交卷后；问答自评会实时更新） */}
       {grade && (
-        <div className={`rounded-sm border p-3 text-body-sm ${grade.correctCount === grade.total ? 'border-secondary/40 bg-secondary/5 text-secondary' : 'border-shell-seal/20 bg-primary-fixed/40 text-shell-seal'}`}>
+        <div className={`rounded-sm border p-3 text-body-sm ${grade.correctCount === grade.total ? 'border-shell-bamboo/40 bg-shell-bamboo/10 text-shell-bamboo' : 'border-shell-seal/20 bg-primary-fixed/40 text-shell-seal'}`}>
           成绩：{grade.correctCount} / {grade.total}
           {grade.correctCount === grade.total ? ' · 全对！' : '（错题已入错题本，可回顾重练）'}
         </div>
@@ -299,7 +303,7 @@ export function QuizTab({ materialId }: { materialId: number }) {
                     <button
                       onClick={() => result && selfCheck.mutate({ attemptId: result.attemptId, correct: true })}
                       disabled={selfCheck.isPending}
-                      className="rounded-sm bg-secondary px-3 py-1 text-label-md text-secondary-foreground transition-colors disabled:opacity-40"
+                      className={PRIMARY_BTN_SM}
                     >
                       我掌握了
                     </button>
@@ -312,7 +316,7 @@ export function QuizTab({ materialId }: { materialId: number }) {
                     </button>
                   </div>
                 ) : (
-                  <p className={`mt-3 text-body-sm ${qaChecked ? 'text-secondary' : 'text-destructive'}`}>
+                  <p className={`mt-3 text-body-sm ${qaChecked ? 'text-shell-bamboo' : 'text-destructive'}`}>
                     {qaChecked ? '✓ 已自评掌握' : '未掌握 —— 已记入错题本'}
                   </p>
                 )}
@@ -324,7 +328,7 @@ export function QuizTab({ materialId }: { materialId: number }) {
               <div className="mt-3 border-t border-surface-container-high pt-2 text-body-sm leading-relaxed text-on-surface-variant">
                 <span className="font-medium text-on-surface">解析：</span>
                 {q.explanation}
-                {q.type === 'cloze' && <span className="ml-1 text-secondary">答案：{q.answer}</span>}
+                {q.type === 'cloze' && <span className="ml-1 text-shell-bamboo">答案：{q.answer}</span>}
               </div>
             )}
           </article>
@@ -373,7 +377,7 @@ export function QuizTab({ materialId }: { materialId: number }) {
                   {w.userAnswer && w.userAnswer !== 'self-ok' && (
                     <p className="mt-1 text-destructive">你的作答：{w.userAnswer}</p>
                   )}
-                  <p className="mt-1 text-secondary">
+                  <p className="mt-1 text-shell-bamboo">
                     正确答案：
                     {w.question.type === 'choice'
                       ? w.question.options[w.question.answer]
@@ -390,6 +394,21 @@ export function QuizTab({ materialId }: { materialId: number }) {
           )}
         </section>
       )}
+
+      {/* 重新出题确认（替换当前测验，作答记录保留）：共享确认弹窗，出题进行中不弹 */}
+      <ConfirmDialog
+        open={askRegen}
+        title="重新出题"
+        icon="restart_alt"
+        destructive
+        confirmLabel="确认重新出题"
+        onConfirm={() => {
+          setAskRegen(false);
+          generate.mutate();
+        }}
+        onClose={() => setAskRegen(false)}
+        body="重新生成将替换当前测验（作答记录保留），确定？"
+      />
     </div>
   );
 }

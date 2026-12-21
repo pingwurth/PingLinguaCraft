@@ -11,7 +11,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { diffSentence, extractWords } from '@pinglc/core';
 import { api } from '@/lib/api';
 import type { CueDTO } from '@/lib/api';
-import { ChallengeShell, useChallengeRun } from './ChallengeShell';
+import { INPUT_CLS } from '@/lib/ui-classes';
+import { ChallengeShell, MODE_PRIMARY_BTN, MODE_SECONDARY_BTN, MODE_SKIP_BTN, diffTone, useChallengeRun } from './ChallengeShell';
 
 /**
  * 全文背诵玩法
@@ -73,12 +74,15 @@ export function ReciteMode({
       finalScore={run.scores.length ? Math.round(run.scores.reduce((a, b) => a + b, 0) / run.scores.length) : null}
       onRestart={run.restart}
     >
-      {/* 提示卡：中文 + 首字母 */}
-      <div className="deckle rounded-md border bg-card p-4">
-        <p className="text-sm text-muted-foreground">{cue.textZh ?? '（无译文——凭记忆背诵）'}</p>
-        <p className="mt-2 font-mono text-sm tracking-widest text-ochre">{hint}</p>
+      {/* 提示卡（白卡）：中文译文 + 英文首字母缩写 */}
+      <div className="rounded-[8px] bg-surface-container-lowest p-4 shadow-sm">
+        {/* 中文提示（无译文时给注记） */}
+        <p className="text-body-sm text-on-surface-variant">{cue.textZh ?? '（无译文——凭记忆背诵）'}</p>
+        {/* 首字母提示（深朱等宽字） */}
+        <p className="mt-2 font-mono text-body-sm tracking-widest text-shell-seal">{hint}</p>
       </div>
 
+      {/* 背诵输入 */}
       <textarea
         value={typed}
         onChange={(e) => {
@@ -86,48 +90,63 @@ export function ReciteMode({
           setResult(null);
         }}
         placeholder="背诵原句…"
+        aria-label="背诵原句"
         disabled={!!result}
-        className="min-h-24 w-full rounded-md border border-input bg-background p-3 font-serif text-base"
+        className={`${INPUT_CLS} min-h-24 w-full p-3 font-serif text-base`}
       />
 
+      {/* 判分结果（浅卡面板）：逐词着色 + 是否过关 */}
       {result && (
-        <div className="flex flex-wrap gap-1.5 rounded-md bg-card p-3">
+        <div className="flex flex-wrap gap-1.5 rounded-sm bg-surface-container-low p-3">
           {result.items.map((it, i) => (
-            <span key={i} className={it.status === 'correct' ? 'text-secondary' : it.status === 'typo' ? 'text-ochre' : 'text-destructive'}>
+            /* 单词判分徽标 */
+            <span key={i} className={diffTone(it.status)}>
               {it.target || it.typed}
             </span>
           ))}
-          <span className="ml-auto self-center text-xs text-muted-foreground">
+          {/* 得分与过关结论 */}
+          <span className="ml-auto self-center text-label-sm text-outline">
             {score100} 分{score100 >= 80 ? ' · 过关' : ' · 未达 80'}
           </span>
         </div>
       )}
 
+      {/* 操作排（三态早返回：未校验 / 已过关 / 未过关） */}
       <div className="flex gap-2">
         {!result ? (
+          /* 校验背诵：有输入才可点 */
           <button
+            type="button"
             onClick={() => setResult(diffSentence(cue.textEn, typed))}
             disabled={!typed.trim()}
-            className="flex-1 rounded-md bg-primary py-2.5 text-sm text-primary-foreground disabled:opacity-40"
+            className={`${MODE_PRIMARY_BTN} flex-1`}
           >
             校验背诵
           </button>
         ) : score100 >= 80 ? (
-          <button onClick={() => next(Math.max(50, score100 - attempts * 10))} className="flex-1 rounded-md bg-primary py-2.5 text-sm text-primary-foreground">
+          /* 下一句：按重试次数递减得分 */
+          <button
+            type="button"
+            onClick={() => next(Math.max(50, score100 - attempts * 10))}
+            className={`${MODE_PRIMARY_BTN} flex-1`}
+          >
             下一句
           </button>
         ) : (
           <>
+            {/* 再背一次：清结果回输入态并计一次重试 */}
             <button
+              type="button"
               onClick={() => {
                 setResult(null);
                 setAttempts((a) => a + 1);
               }}
-              className="flex-1 rounded-md border border-border py-2.5 text-sm"
+              className={`${MODE_SECONDARY_BTN} flex-1`}
             >
               再背一次
             </button>
-            <button onClick={() => next(40)} className="rounded-md border border-border px-4 py-2.5 text-sm text-muted-foreground">
+            {/* 跳过：保底 40 分 */}
+            <button type="button" onClick={() => next(40)} className={MODE_SKIP_BTN}>
               跳过（40 分）
             </button>
           </>

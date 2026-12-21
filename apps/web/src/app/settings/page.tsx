@@ -16,12 +16,49 @@
  */
 
 import Link from 'next/link';
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { api, type EngineInfo, type ProviderDTO } from '@/lib/api';
 import { ApiError, type EngineCapabilities, type JobDTO, type TtsVoiceOptions } from '@pinglc/core';
 import { parseParamsJson, ttsEngineOf } from '@/lib/providers';
 import { resetTtsVersion } from '@/lib/ttsUrl';
+import { INPUT_CLS, PRIMARY_BTN_SM, SECONDARY_BTN_SM } from '@/lib/ui-classes';
+
+/** 设置页表单输入件类串（select / input / 可输入下拉共用）：冷灰压印输入面；
+ *  打字面 text-base 防 iOS Safari 聚焦缩放，桌面回 body-sm；禁用态降不透明度 */
+const FORM_INPUT_CLS = `${INPUT_CLS} px-2.5 py-1.5 text-base md:text-body-sm disabled:opacity-60`;
+
+/** 模型字段名后的括注（按能力/类型；早返回不嵌套三元） */
+function modelHint(d: { capability: string; kind: 'cloud' | 'local' }): string {
+  if (d.capability === 'stt') return '（可下拉选规格）';
+  if (d.capability === 'align' && d.kind === 'local') return '（可选对齐引擎）';
+  return '';
+}
+
+/** 模型输入框占位示例（本地对齐 / 其余本地 / 云端；早返回不嵌套三元） */
+function modelPlaceholder(d: { capability: string; kind: 'cloud' | 'local' }): string {
+  if (d.kind !== 'local') return 'glm-5.3-flash / deepseek-chat / gpt-5…';
+  return d.capability === 'align' ? 'whisperx（默认，可下拉换 MFA）' : '留空用引擎默认';
+}
+
+/** 保存钮文案（早返回不嵌套三元）：保存中 / 编辑态=保存修改 / 新增=保存档案
+ * @param pending  新增或编辑请求进行中
+ * @param editing  是否编辑态（档案带 id）
+ */
+function saveLabel(pending: boolean, editing: boolean): string {
+  if (pending) return '保存中…';
+  return editing ? '保存修改' : '保存档案';
+}
+
+/** 能力未配置时的提示文案（按能力；早返回不嵌套三元） */
+function unconfiguredHint(cap: string): string {
+  if (cap === 'stt' || cap === 'tts') return '未配置 —— 引擎内置本地默认将生效';
+  if (cap === 'translate') return '未配置 —— 字幕将不带中文译文（可后补）';
+  if (cap === 'llm') return '未配置 —— AI 解析/笔记不可用（推荐先配 GLM/DeepSeek）';
+  if (cap === 'speech_eval') return '未配置 —— 跟读口语评分不可用';
+  return '未配置 —— 词级时间戳已由 STT 提供；音素对齐供跟读精细评分';
+}
 
 /** LLM 的 API 格式（取代 local/cloud 区分；引擎 llm_formats.py 按此分发）。
  *  short=机器可读短名（档案行副文案用）——不从 label 切括号取，改文案措辞
@@ -234,10 +271,14 @@ function namePlaceholder(d: { capability: string; kind: 'cloud' | 'local' }): st
 }
 
 /**
- * 设置页组件
+ * 设置页组件：页头 + 句藏入口 + 引擎状态卡 + 六能力档案管理 + 使用说明
+ * （档案表单在新增位与被编辑行原位置两处复用；删除档案走共享确认弹窗）
  */
 export default function SettingsPage() {
-    const [draft, setDraft] = useState<Draft | null>(null);
+  /* 档案表单状态（null=未展开表单） */
+  const [draft, setDraft] = useState<Draft | null>(null);
+  /* 待删除确认的档案（null=未弹确认） */
+  const [deleting, setDeleting] = useState<ProviderDTO | null>(null);
 
   /* 引擎状态 */
   const engine = useQuery({
@@ -335,6 +376,7 @@ export default function SettingsPage() {
   const remove = useMutation({
     mutationFn: (id: number) => api(`/api/providers/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
+      setDeleting(null);
       resetTtsVersion();
       void providers.refetch();
     },
@@ -469,43 +511,15 @@ export default function SettingsPage() {
   const renderProfileForm = () => {
     /* 两处调用点均已由条件保证 draft 存在，此处守卫仅做类型收窄 */
     if (!draft) return null;
-    return (
-    <form
-      className="deckle mb-4 rounded-md border bg-card p-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        // 有 id=编辑（PATCH），无 id=新增（POST）
-        if (draft.id) update.mutate(draft);
-        else create.mutate(draft);
-      }}
-    >
-      <div className="grid grid-cols-2 gap-3 text-sm md:grid-cols-3">
-        {/* 能力（编辑时锁定：换能力=另建档案，PATCH 不支持改能力） */}
-        <label className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground">能力</span>
-          <select
-            value={draft.capability}
-            onChange={(e) => {
-              const cap = e.target.value;
-              // cloudOnly 能力（LLM/翻译/口语评测）归一为云端形态，规则在 CAP_RULES
-              setDraft({ ...draft, capability: cap, kind: normalizedKind(cap, draft.kind) });
-              // 换能力后旧测试结论/模型清单失效
-              resetAux();
-            }}
-            disabled={!!draft.id}
-            className="rounded border border-input bg-background px-2 py-1.5 disabled:opacity-60"
-          >
-            {Object.entries(CAP_LABEL).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
-        </label>
-        {/* 第二列：LLM=API 格式 / 口语评测=服务商 / 翻译与云端 LLM 同构（无类型列）/ 其余=本地或云端 */}
-        {draft.capability === 'translate' ? null : draft.capability === 'llm' ? (
+
+    /** 表单第二列（早返回不嵌套三元）：翻译不渲染；LLM=API 格式；口语评测=服务商；其余=本地或云端 */
+    const renderKindColumn = (): ReactNode => {
+      if (draft.capability === 'translate') return null;
+      if (draft.capability === 'llm') {
+        return (
           <label className="flex flex-col gap-1">
-            <span className="text-xs text-muted-foreground">API 格式</span>
+            {/* API 格式下拉（LLM 专用） */}
+            <span className="text-label-sm text-outline">API 格式</span>
             <select
               value={draft.apiFormat}
               onChange={(e) => {
@@ -513,8 +527,9 @@ export default function SettingsPage() {
                 // 格式切换后旧测试结论失效（测试按格式分发）
                 resetAux();
               }}
-              className="rounded border border-input bg-background px-2 py-1.5"
+              className={FORM_INPUT_CLS}
             >
+              {/* API 格式选项列表 */}
               {API_FORMATS.map((f) => (
                 <option key={f.value} value={f.value}>
                   {f.label}
@@ -522,14 +537,19 @@ export default function SettingsPage() {
               ))}
             </select>
           </label>
-        ) : draft.capability === 'speech_eval' ? (
+        );
+      }
+      if (draft.capability === 'speech_eval') {
+        return (
           <label className="flex flex-col gap-1">
-            <span className="text-xs text-muted-foreground">服务商</span>
+            {/* 服务商下拉（口语评测凭据组） */}
+            <span className="text-label-sm text-outline">服务商</span>
             <select
               value={draft.provider}
               onChange={(e) => setDraft({ ...draft, provider: e.target.value })}
-              className="rounded border border-input bg-background px-2 py-1.5"
+              className={FORM_INPUT_CLS}
             >
+              {/* 服务商选项列表 */}
               {SPEECH_EVAL_PROVIDERS.map((f) => (
                 <option key={f.value} value={f.value}>
                   {f.label}
@@ -537,54 +557,37 @@ export default function SettingsPage() {
               ))}
             </select>
           </label>
-        ) : (
-          <label className="flex flex-col gap-1">
-            <span className="text-xs text-muted-foreground">类型</span>
-            <select
-              value={draft.kind}
-              onChange={(e) => {
-                setDraft({ ...draft, kind: e.target.value as 'cloud' | 'local' });
-                // 类型切换后旧测试结论/模型清单失效
-                resetAux();
-              }}
-              disabled={!!draft.id}
-              className="rounded border border-input bg-background px-2 py-1.5 disabled:opacity-60"
-            >
-              {/* TTS 云端仅走阿里云 WebSocket（引擎路由固定），如实标注防误填 OpenAI 兼容端点 */}
-              <option value="cloud">
-                {draft.capability === 'tts' ? '云端 API（阿里云 WebSocket）' : '云端 API（OpenAI 兼容）'}
-              </option>
-              <option value="local">本地引擎</option>
-            </select>
-          </label>
-        )}
-        {/* 档案名：本地 STT 给「引擎+规格」预设下拉（亦可手输）；其余按能力给示例提示 */}
+        );
+      }
+      return (
         <label className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground">档案名</span>
-          {draft.capability === 'stt' && draft.kind === 'local' ? (
-            <ComboboxInput
-              value={draft.name}
-              onChange={(v) => setDraft({ ...draft, name: v })}
-              options={WHISPER_SPECS.map((s) => ({
-                value: `Faster Whisper ${s.value}`,
-                label: s.label,
-              }))}
-              placeholder={namePlaceholder(draft)}
-              required
-            />
-          ) : (
-            <input
-              value={draft.name}
-              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-              placeholder={namePlaceholder(draft)}
-              required
-              className="rounded border border-input bg-background px-2 py-1.5"
-            />
-          )}
+          {/* 类型下拉（云端 API / 本地引擎；编辑时锁定） */}
+          <span className="text-label-sm text-outline">类型</span>
+          <select
+            value={draft.kind}
+            onChange={(e) => {
+              setDraft({ ...draft, kind: e.target.value as 'cloud' | 'local' });
+              // 类型切换后旧测试结论/模型清单失效
+              resetAux();
+            }}
+            disabled={!!draft.id}
+            className={FORM_INPUT_CLS}
+          >
+            {/* TTS 云端仅走阿里云 WebSocket（引擎路由固定），如实标注防误填 OpenAI 兼容端点 */}
+            <option value="cloud">
+              {draft.capability === 'tts' ? '云端 API（阿里云 WebSocket）' : '云端 API（OpenAI 兼容）'}
+            </option>
+            {/* 本地引擎选项 */}
+            <option value="local">本地引擎</option>
+          </select>
         </label>
-        {/* 口语评测：专用凭据字段（url→endpointUrl、SecretKey→apiKey、其余入 params）。
-            服务地址/SecretKey 用与通用云端表单共用的 UrlKeyFields，差异只在文案 */}
-        {draft.capability === 'speech_eval' ? (
+      );
+    };
+
+    /** 凭据字段组（早返回不嵌套三元）：口语评测=专用凭据组；其余仅云端档案显示端点 + API Key */
+    const renderCredentialFields = (): ReactNode => {
+      if (draft.capability === 'speech_eval') {
+        return (
           <>
             <UrlKeyFields
               urlLabel="服务地址 URL"
@@ -597,74 +600,83 @@ export default function SettingsPage() {
             />
             {/* 苛刻指数（1.0 宽松~4.0 严格；随 params.scoreCoeff 传引擎） */}
             <label className="flex flex-col gap-1">
-              <span className="text-xs text-muted-foreground">评分苛刻度</span>
+              <span className="text-label-sm text-outline">评分苛刻度</span>
               <select
                 value={draft.scoreCoeff}
                 onChange={(e) => setDraft({ ...draft, scoreCoeff: e.target.value })}
-                className="rounded border border-input bg-background px-2 py-1.5"
+                className={FORM_INPUT_CLS}
               >
+                {/* 苛刻度四档 */}
                 <option value="1">宽松（儿童）</option>
                 <option value="2">标准（推荐）</option>
                 <option value="3">较严</option>
                 <option value="4">严格</option>
               </select>
             </label>
-            {/* appId */}
+            {/* AppId */}
             <label className="flex flex-col gap-1">
-              <span className="text-xs text-muted-foreground">AppId</span>
+              <span className="text-label-sm text-outline">AppId</span>
               <input
                 value={draft.appId}
                 onChange={(e) => setDraft({ ...draft, appId: e.target.value })}
                 required
-                className="rounded border border-input bg-background px-2 py-1.5"
+                className={FORM_INPUT_CLS}
               />
             </label>
-            {/* secretId */}
+            {/* SecretId */}
             <label className="flex flex-col gap-1 md:col-span-2">
-              <span className="text-xs text-muted-foreground">SecretId</span>
+              <span className="text-label-sm text-outline">SecretId</span>
               <input
                 value={draft.secretId}
                 onChange={(e) => setDraft({ ...draft, secretId: e.target.value })}
                 required
-                className="rounded border border-input bg-background px-2 py-1.5"
+                className={FORM_INPUT_CLS}
               />
             </label>
           </>
-        ) : (
-          draft.kind === 'cloud' && (
-            <>
-              {/* 端点 + API Key（与口语评测凭据组共用 UrlKeyFields） */}
-              <UrlKeyFields
-                urlLabel="端点 URL（…/v1）"
-                urlPlaceholder={draft.capability === 'translate' ? 'http://localhost:1234/v1' : 'https://open.bigmodel.cn/api/paas/v4'}
-                keyLabel="API Key（只存本机）"
-                keyPlaceholder={draft.id && draft.hasKey ? '留空保持原 Key' : 'sk-…'}
-                draft={draft}
-                setDraft={setDraft}
-                onUrlChange={resetAux}
+        );
+      }
+      if (draft.kind !== 'cloud') return null;
+      return (
+        <>
+          {/* 端点 + API Key（与口语评测凭据组共用 UrlKeyFields） */}
+          <UrlKeyFields
+            urlLabel="端点 URL（…/v1）"
+            urlPlaceholder={
+              draft.capability === 'translate' ? 'http://localhost:1234/v1' : 'https://open.bigmodel.cn/api/paas/v4'
+            }
+            keyLabel="API Key（只存本机）"
+            keyPlaceholder={draft.id && draft.hasKey ? '留空保持原 Key' : 'sk-…'}
+            draft={draft}
+            setDraft={setDraft}
+            onUrlChange={resetAux}
+          />
+          {/* 端点路径（仅 STT 云端）：阿里云等原生 API 的专属接口路径，OpenAI 兼容端点无需填写。
+              TTS 云端不显示——地址由端点 host 推导（WebSocket），params 不再存 apiPath */}
+          {draft.capability === 'stt' && (
+            <label className="flex flex-col gap-1 md:col-span-2">
+              <span className="text-label-sm text-outline">端点路径（OpenAI 兼容端点留空）</span>
+              <input
+                value={draft.apiPath}
+                onChange={(e) => setDraft({ ...draft, apiPath: e.target.value })}
+                placeholder="/api/v1/services/aigc/multimodal-generation/generation"
+                className={FORM_INPUT_CLS}
               />
-              {/* 端点路径（仅 STT 云端）：阿里云等原生 API 的专属接口路径，OpenAI 兼容端点无需填写。
-                  TTS 云端不显示——地址由端点 host 推导（WebSocket），params 不再存 apiPath */}
-              {draft.capability === 'stt' && (
-                <label className="flex flex-col gap-1 md:col-span-2">
-                  <span className="text-xs text-muted-foreground">端点路径（OpenAI 兼容端点留空）</span>
-                  <input
-                    value={draft.apiPath}
-                    onChange={(e) => setDraft({ ...draft, apiPath: e.target.value })}
-                    placeholder="/api/v1/services/aigc/multimodal-generation/generation"
-                    className="rounded border border-input bg-background px-2 py-1.5"
-                  />
-                </label>
-              )}
-            </>
-          )
-        )}
-        {/* 模型/音色：口语评测无模型概念不渲染；TTS 本地档案换「引擎 + 音色」双下拉，其余能力保持文本输入 */}
-        {draft.capability === 'speech_eval' ? null : draft.capability === 'tts' && draft.kind === 'local' ? (
+            </label>
+          )}
+        </>
+      );
+    };
+
+    /** 模型/音色字段（早返回不嵌套三元）：口语评测无模型概念不渲染；本地 TTS=「引擎 + 音色」双下拉；其余=可输入下拉 */
+    const renderModelField = (): ReactNode => {
+      if (draft.capability === 'speech_eval') return null;
+      if (draft.capability === 'tts' && draft.kind === 'local') {
+        return (
           <>
             {/* TTS 引擎（edge 联网微软 / kokoro 本地离线） */}
             <label className="flex flex-col gap-1">
-              <span className="text-xs text-muted-foreground">引擎</span>
+              <span className="text-label-sm text-outline">引擎</span>
               <select
                 value={draft.engine}
                 onChange={(e) => {
@@ -675,8 +687,9 @@ export default function SettingsPage() {
                     model: next === 'kokoro' ? 'bm_george' : 'en-GB-RyanNeural',
                   });
                 }}
-                className="rounded border border-input bg-background px-2 py-1.5"
+                className={FORM_INPUT_CLS}
               >
+                {/* edge-tts 引擎选项 */}
                 <option value="edge">edge-tts（联网 · 微软）</option>
                 {/* 未安装也列出但标注（对齐 alignEngineOptions 的做法）：装好（uv sync
                     --extra tts）后能力探测自动去掉标注；超前选中属超前配置，调用时引擎如实报错 */}
@@ -687,7 +700,7 @@ export default function SettingsPage() {
             </label>
             {/* 音色（可输入下拉：清单与默认值均来自引擎 /tts/voices，亦可手输清单外音色） */}
             <label className="flex flex-col gap-1">
-              <span className="text-xs text-muted-foreground">音色</span>
+              <span className="text-label-sm text-outline">音色</span>
               <ComboboxInput
                 value={draft.model}
                 onChange={(v) => setDraft({ ...draft, model: v })}
@@ -696,341 +709,491 @@ export default function SettingsPage() {
               />
             </label>
           </>
-        ) : (
-          <label className="flex flex-col gap-1">
-            <span className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>
-                模型
-                {draft.capability === 'stt'
-                  ? '（可下拉选规格）'
-                  : draft.capability === 'align' && draft.kind === 'local'
-                    ? '（可选对齐引擎）'
-                    : ''}
-              </span>
-              {/* 获取模型：拉云端端点 /models 填充下拉（仅云端档案）。
-                  新增档案（无 id）且远端端点未填 Key 时禁用——绝大多数 OpenAI 兼容
-                  服务列模型要鉴权，空 Key 获取必 401，先提示而不是让用户撞错误；
-                  本机地址（LM Studio/vLLM 等）常免鉴权，不限制 */}
-              {draft.kind === 'cloud' && (
-                <button
-                  type="button"
-                  onClick={() => fetchModels.mutate(draft)}
-                  disabled={
-                    fetchModels.isPending ||
-                    !draft.endpointUrl ||
-                    (!draft.id && !draft.apiKey && !/^(https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\])/.test(draft.endpointUrl))
-                  }
-                  title={
-                    !draft.id && !draft.apiKey
-                      ? '云端端点需要 API Key 才能获取模型，请先填写'
-                      : undefined
-                  }
-                  className="rounded border border-border px-2 py-0.5 text-[10px] hover:text-primary disabled:opacity-40"
-                >
-                  {fetchModels.isPending ? '获取中…' : '获取模型'}
-                </button>
-              )}
+        );
+      }
+      return (
+        <label className="flex flex-col gap-1">
+          {/* 字段名行：左「模型 + 括注」，右「获取模型」 */}
+          <span className="flex items-center justify-between text-label-sm text-outline">
+            {/* 字段名 + 括注 */}
+            <span>
+              模型{modelHint(draft)}
             </span>
-            <ComboboxInput
-              value={draft.model}
-              onChange={(v) => setDraft({ ...draft, model: v })}
-              options={modelOptions}
-              placeholder={
-                draft.kind === 'local'
-                  ? draft.capability === 'align'
-                    ? 'whisperx（默认，可下拉换 MFA）'
-                    : '留空用引擎默认'
-                  : 'glm-5.3-flash / deepseek-chat / gpt-5…'
-              }
-            />
-            {fetchModels.isError && (
-              <span className="text-[10px] text-destructive">
-                {((fetchModels.error as Error | null)?.message ?? '').slice(0, 80)}
-              </span>
+            {/* 获取模型：拉云端端点 /models 填充下拉（仅云端档案）。
+                新增档案（无 id）且远端端点未填 Key 时禁用——绝大多数 OpenAI 兼容
+                服务列模型要鉴权，空 Key 获取必 401，先提示而不是让用户撞错误；
+                本机地址（LM Studio/vLLM 等）常免鉴权，不限制 */}
+            {draft.kind === 'cloud' && (
+              <button
+                type="button"
+                onClick={() => fetchModels.mutate(draft)}
+                disabled={
+                  fetchModels.isPending ||
+                  !draft.endpointUrl ||
+                  (!draft.id && !draft.apiKey && !/^(https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\])/.test(draft.endpointUrl))
+                }
+                title={
+                  !draft.id && !draft.apiKey
+                    ? '云端端点需要 API Key 才能获取模型，请先填写'
+                    : undefined
+                }
+                className="rounded-sm bg-surface-container px-2 py-1 text-label-sm text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40"
+              >
+                {fetchModels.isPending ? '获取中…' : '获取模型'}
+              </button>
+            )}
+          </span>
+          {/* 模型可输入下拉 */}
+          <ComboboxInput
+            value={draft.model}
+            onChange={(v) => setDraft({ ...draft, model: v })}
+            options={modelOptions}
+            placeholder={modelPlaceholder(draft)}
+          />
+          {/* 获取模型失败原因 */}
+          {fetchModels.isError && (
+            <span role="alert" className="text-label-sm text-destructive">
+              {((fetchModels.error as Error | null)?.message ?? '').slice(0, 80)}
+            </span>
+          )}
+        </label>
+      );
+    };
+
+    return (
+      /* 档案表单（白卡；编辑态在档案行原位置替换该行） */
+      <form
+        className="mb-4 rounded-[8px] bg-surface-container-lowest p-4 shadow-sm md:p-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          // 有 id=编辑（PATCH），无 id=新增（POST）
+          if (draft.id) update.mutate(draft);
+          else create.mutate(draft);
+        }}
+      >
+        {/* 字段格：移动两列 / 桌面三列 */}
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+          {/* 能力（编辑时锁定：换能力=另建档案，PATCH 不支持改能力） */}
+          <label className="flex flex-col gap-1">
+            <span className="text-label-sm text-outline">能力</span>
+            <select
+              value={draft.capability}
+              onChange={(e) => {
+                const cap = e.target.value;
+                // cloudOnly 能力（LLM/翻译/口语评测）归一为云端形态，规则在 CAP_RULES
+                setDraft({ ...draft, capability: cap, kind: normalizedKind(cap, draft.kind) });
+                // 换能力后旧测试结论/模型清单失效
+                resetAux();
+              }}
+              disabled={!!draft.id}
+              className={FORM_INPUT_CLS}
+            >
+              {/* 六能力选项列表 */}
+              {Object.entries(CAP_LABEL).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+          {renderKindColumn()}
+          {/* 档案名：本地 STT 给「引擎+规格」预设下拉（亦可手输）；其余按能力给示例提示 */}
+          <label className="flex flex-col gap-1">
+            <span className="text-label-sm text-outline">档案名</span>
+            {draft.capability === 'stt' && draft.kind === 'local' ? (
+              /* 本地 STT：规格预设可输入下拉 */
+              <ComboboxInput
+                value={draft.name}
+                onChange={(v) => setDraft({ ...draft, name: v })}
+                options={WHISPER_SPECS.map((s) => ({
+                  value: `Faster Whisper ${s.value}`,
+                  label: s.label,
+                }))}
+                placeholder={namePlaceholder(draft)}
+                required
+              />
+            ) : (
+              /* 其余能力：普通文本输入 */
+              <input
+                value={draft.name}
+                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                placeholder={namePlaceholder(draft)}
+                required
+                className={FORM_INPUT_CLS}
+              />
             )}
           </label>
-        )}
-        {/* 云端 TTS 音色（可输入下拉：系统音色清单来自引擎 /tts/voices 的 cloud 字段，
-            基础音色可手输；存 paramsJson.voice，留空=引擎默认音色（placeholder 展示）） */}
-        {draft.capability === 'tts' && draft.kind === 'cloud' && (
-          <label className="flex flex-col gap-1">
-            <span className="text-xs text-muted-foreground">音色</span>
-            <ComboboxInput
-              value={draft.cloudVoice}
-              onChange={(v) => setDraft({ ...draft, cloudVoice: v })}
-              options={ttsVoices.data?.cloud ?? []}
-              placeholder={ttsVoicePlaceholder('cloud', ttsVoices.data)}
-            />
-          </label>
-        )}
-      </div>
-      {/* 测试 + 提交（仅 llm/translate 有连通性测试通道，其余能力不显示测试按钮） */}
-      <div className="mt-3 flex items-center gap-2">
-        {(draft.capability === 'llm' || draft.capability === 'translate') && (
-          <button
-            type="button"
-            onClick={() =>
-              test.mutate({
-                capability: draft.capability,
-                endpointUrl: draft.endpointUrl,
-                apiKey: draft.apiKey,
-                model: draft.model,
-                // 编辑态 Key 兜底：表单留空时服务端按档案 id 回库取已存 Key
-                profileId: draft.id,
-                // 附加参数随表单透传（LLM 的 apiFormat，测试与实际调用同格式分发）
-                params: draftParams(draft),
-              })
-            }
-            disabled={draft.kind !== 'cloud' || !draft.endpointUrl || test.isPending}
-            title={draft.id && draft.hasKey ? 'API Key 留空时用档案已存 Key 测试' : undefined}
-            className="rounded border border-border px-3 py-1.5 text-xs disabled:opacity-40"
-          >
-            {test.isPending ? '测试中…' : '连通性测试'}
-          </button>
-        )}
-        {test.data && (
-          <span className={`text-xs ${test.data.ok ? 'text-secondary' : 'text-destructive'}`}>
-            {test.data.detail}
-          </span>
-        )}
-        {/* 测试失败提示（502 抛错走 isError 分支，此前静默无显示） */}
-        {test.isError && (
-          <span className="text-xs text-destructive">
-            {((test.error as Error | null)?.message ?? '测试失败').slice(0, 80)}
-          </span>
-        )}
-        <div className="ml-auto flex gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              resetAux();
-              setDraft(null);
-            }}
-            className="rounded border border-border px-3 py-1.5 text-xs"
-          >
-            取消
-          </button>
-          <button
-            type="submit"
-            className="rounded bg-primary px-4 py-1.5 text-xs text-primary-foreground"
-            disabled={create.isPending || update.isPending}
-          >
-            {create.isPending || update.isPending ? '保存中…' : draft.id ? '保存修改' : '保存档案'}
-          </button>
+          {/* 凭据字段组（口语评测专用凭据 / 云端档案端点与 Key；本地档案不渲染） */}
+          {renderCredentialFields()}
+          {/* 模型/音色字段 */}
+          {renderModelField()}
+          {/* 云端 TTS 音色（可输入下拉：系统音色清单来自引擎 /tts/voices 的 cloud 字段，
+              基础音色可手输；存 paramsJson.voice，留空=引擎默认音色（placeholder 展示）） */}
+          {draft.capability === 'tts' && draft.kind === 'cloud' && (
+            <label className="flex flex-col gap-1">
+              <span className="text-label-sm text-outline">音色</span>
+              <ComboboxInput
+                value={draft.cloudVoice}
+                onChange={(v) => setDraft({ ...draft, cloudVoice: v })}
+                options={ttsVoices.data?.cloud ?? []}
+                placeholder={ttsVoicePlaceholder('cloud', ttsVoices.data)}
+              />
+            </label>
+          )}
         </div>
-      </div>
-      {(create.isError || update.isError) && (
-        <p className="mt-2 text-xs text-destructive">
-          {((update.error ?? create.error) as Error | null)?.message}
-        </p>
-      )}
-    </form>
+        {/* 测试 + 提交行（仅 llm/translate 有连通性测试通道，其余能力不显示测试按钮） */}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {/* 连通性测试（编辑态 Key 兜底：表单留空按 profileId 由服务端回库取已存 Key） */}
+          {(draft.capability === 'llm' || draft.capability === 'translate') && (
+            <button
+              type="button"
+              onClick={() =>
+                test.mutate({
+                  capability: draft.capability,
+                  endpointUrl: draft.endpointUrl,
+                  apiKey: draft.apiKey,
+                  model: draft.model,
+                  // 编辑态 Key 兜底：表单留空时服务端按档案 id 回库取已存 Key
+                  profileId: draft.id,
+                  // 附加参数随表单透传（LLM 的 apiFormat，测试与实际调用同格式分发）
+                  params: draftParams(draft),
+                })
+              }
+              disabled={draft.kind !== 'cloud' || !draft.endpointUrl || test.isPending}
+              title={draft.id && draft.hasKey ? 'API Key 留空时用档案已存 Key 测试' : undefined}
+              className={SECONDARY_BTN_SM}
+            >
+              {test.isPending ? '测试中…' : '连通性测试'}
+            </button>
+          )}
+          {/* 测试结论（通过竹青 / 不通过破红） */}
+          {test.data && (
+            <span className={`text-label-md ${test.data.ok ? 'text-shell-bamboo' : 'text-destructive'}`}>
+              {test.data.detail}
+            </span>
+          )}
+          {/* 测试失败提示（502 抛错走 isError 分支，此前静默无显示） */}
+          {test.isError && (
+            <span role="alert" className="text-label-md text-destructive">
+              {((test.error as Error | null)?.message ?? '测试失败').slice(0, 80)}
+            </span>
+          )}
+          {/* 右侧动作组：取消 / 保存 */}
+          <div className="ml-auto flex gap-2">
+            {/* 取消（收起表单） */}
+            <button
+              type="button"
+              onClick={() => {
+                resetAux();
+                setDraft(null);
+              }}
+              className={SECONDARY_BTN_SM}
+            >
+              取消
+            </button>
+            {/* 保存（编辑=保存修改，新增=保存档案；保存中禁用） */}
+            <button
+              type="submit"
+              className={PRIMARY_BTN_SM}
+              disabled={create.isPending || update.isPending}
+            >
+              {saveLabel(create.isPending || update.isPending, !!draft.id)}
+            </button>
+          </div>
+        </div>
+        {/* 保存失败原因 */}
+        {(create.isError || update.isError) && (
+          <p role="alert" className="mt-2 text-label-md text-destructive">
+            {((update.error ?? create.error) as Error | null)?.message}
+          </p>
+        )}
+      </form>
     );
   };
 
   return (
-    /* 页面容器 */
-    <div className="mx-auto w-full max-w-4xl px-5 py-6 md:px-12 md:py-10">
-      <header className="mb-6">
-        <h2 className="font-serif text-2xl md:text-3xl">我的 · 设置</h2>
-        <p className="mt-1 text-sm text-ochre">AI 引擎与云端档案 · 数据都在本机 ~/.pinglc/</p>
-      </header>
-
-      {/* 学习资产入口：句藏（导航壳未给 /settings、/favorites 设条目——本页与
-          收藏页都不参与侧栏/底栏高亮，收藏句唯一入口在此，删改入口须同步） */}
-      <section className="deckle mb-6 rounded-md border bg-card p-2">
-        <Link
-          href="/favorites"
-          className="flex items-center gap-3 rounded-md px-3 py-2.5 text-sm transition-colors hover:bg-accent"
-        >
-          <span className="material-symbols-outlined text-xl text-ochre">bookmarks</span>
-          句藏
-          <span className="ml-auto text-xs text-muted-foreground">收藏句 · AI 解析 · 分类 · 笔记</span>
-          <span className="material-symbols-outlined text-lg text-muted-foreground">chevron_right</span>
-        </Link>
-      </section>
-
-      {/* 引擎状态卡 */}
-      <section className="deckle mb-6 rounded-md border bg-card p-4">
-        <div className="flex items-center gap-2">
-          <span
-            className={`inline-block size-2.5 rounded-full ${engine.data?.healthy ? 'bg-secondary' : 'bg-destructive'}`}
-          />
-          <h3 className="text-sm font-medium">本地 AI 引擎（127.0.0.1:8765）</h3>
-          <span className="ml-auto text-xs text-muted-foreground">
-            {engine.data?.healthy ? '运行中' : '未启动（./scripts/start.sh engine）'}
+    /* 页面容器：与首页同款冷灰页底；内容限宽列 4xl */
+    <div className="w-full bg-surface px-5 py-6 md:px-10 md:py-10 md:pb-16">
+      {/* 内容限宽列 */}
+      <div className="mx-auto w-full max-w-4xl">
+        {/* 页头：小签 + 衬线大标 + 副标 */}
+        <header className="mb-6 flex flex-col gap-1">
+          {/* 栏目小签 */}
+          <span className="self-start rounded-xl bg-surface-container-high px-2 py-0.5 text-label-sm uppercase tracking-widest text-on-surface-variant">
+            我的 · 案头设置
           </span>
-        </div>
-        {caps && (
-          <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-muted-foreground sm:grid-cols-3">
-            <Cap ok={caps.stt.faster_whisper} label="faster-whisper" />
-            <Cap ok={caps.tts.edge_tts} label="edge-tts" />
-            <Cap ok={caps.tts.kokoro} label="kokoro" />
-            <Cap ok={caps.align.whisperx} label="whisperx" />
-            <Cap ok={caps.align.mfa_docker} label="MFA (Docker)" />
-            <Cap ok={caps.cuda} label={`GPU ${caps.cuda ? '（CUDA）' : ''}`} />
-          </div>
-        )}
-        {/* 引擎在线但能力探测失败：给出原因（EngineInfo.error，此前静默丢弃） */}
-        {engine.data?.error && !caps && (
-          <p className="mt-2 text-xs text-destructive">能力探测失败：{engine.data.error}</p>
-        )}
-        {/* kokoro 模型落盘状态：模块已装而文件未下载时给一键入口（先查本地，缺啥补啥）。
-            kokoro_models 显式为 false 才提示——仍在跑旧代码的引擎进程不回报该字段，
-            undefined 视为未知，不误报「未下载」 */}
-        {caps?.tts.kokoro && caps.tts.kokoro_models === false && (
-          <div className="mt-3 rounded-md border border-dashed px-3 py-2 text-xs">
-            {modelJob.data && (modelJob.data.status === 'queued' || modelJob.data.status === 'running') ? (
-              <div>
-                {/* 下载进度（引擎任务回传文案 + 百分比） */}
-                <div className="flex items-center justify-between text-muted-foreground">
-                  <span>{modelJob.data.message ?? '准备下载…'}</span>
-                  <span>{Math.round(modelJob.data.progress * 100)}%</span>
-                </div>
-                {/* 进度条 */}
-                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-border">
-                  <div
-                    className="h-full rounded-full bg-primary transition-all"
-                    style={{ width: `${Math.round(modelJob.data.progress * 100)}%` }}
-                  />
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-muted-foreground">
-                  kokoro 模型未下载（模型+音色约 336MB，存 ~/.pinglc/models/kokoro/；已在位的文件只补缺失）
-                </span>
-                <button
-                  onClick={() => startDownload.mutate()}
-                  disabled={
-                    startDownload.isPending ||
-                    modelJob.data?.status === 'queued' ||
-                    modelJob.data?.status === 'running'
-                  }
-                  className="rounded bg-primary px-2.5 py-1 text-primary-foreground disabled:opacity-40"
-                >
-                  {startDownload.isPending ? '提交中…' : '下载模型'}
-                </button>
-                {/* 任务创建失败（POST /api/engine/models/kokoro 抛错）：不显示的话
-                    按钮静默恢复可用，用户无从知道下载任务根本没建 */}
-                {startDownload.isError && (
-                  <span className="text-destructive">
-                    下载任务创建失败：{((startDownload.error as Error | null)?.message ?? '').slice(0, 80)}
-                  </span>
-                )}
-                {modelJob.data?.status === 'failed' && (
-                  <span className="text-destructive">下载失败：{modelJob.data.error}</span>
-                )}
-                {/* 进度轮询持续失败（服务不可达超重试上限）：任务本身可能仍在跑 */}
-                {modelJob.isError && (
-                  <span className="text-destructive">进度查询失败（服务不可达），可稍后回来查看</span>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-      </section>
+          {/* 页标题 */}
+          <h1 className="font-serif text-headline-md font-normal tracking-tight text-on-surface md:text-headline-lg">
+            我的 · 设置
+          </h1>
+          {/* 副标 */}
+          <p className="text-body-sm text-on-surface-variant">AI 引擎与云端档案 · 数据都在本机 ~/.pinglc/</p>
+        </header>
 
-      {/* 档案管理 */}
-      <section>
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-sm font-medium">AI 服务档案（按能力可配多个，默认档案即时生效）</h3>
-          <button
-            onClick={() => {
-              // 测试结果/获取模型属于上一个表单，随切换重置
-              resetAux();
-              setDraft(blankDraft());
-            }}
-            className="rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground"
+        {/* 学习资产入口：句藏（导航壳未给 /settings、/favorites 设条目——本页与
+            收藏页都不参与侧栏/底栏高亮，收藏句唯一入口在此，删改入口须同步） */}
+        <section className="mb-6 rounded-[8px] bg-surface-container-lowest p-2 shadow-sm">
+          {/* 入口行（首页同款行卡：图标 + 标题 + 右注 + chevron） */}
+          <Link
+            href="/favorites"
+            className="flex items-center gap-3 rounded-sm px-3 py-2.5 transition-colors hover:bg-surface-container-low"
           >
-            + 新增档案
-          </button>
-        </div>
+            {/* 图标 */}
+            <span aria-hidden className="material-symbols-outlined text-xl text-outline">bookmarks</span>
+            {/* 入口名 */}
+            <span className="text-title-sm text-on-surface">句藏</span>
+            {/* 右注 */}
+            <span className="ml-auto text-label-md text-outline">收藏句 · AI 解析 · 分类 · 笔记</span>
+            {/* 右向箭头 */}
+            <span aria-hidden className="material-symbols-outlined text-lg text-outline">chevron_right</span>
+          </Link>
+        </section>
 
-        {/* 新增表单（编辑表单在对应档案行的原位置就地渲染） */}
-        {draft && !draft.id && <div className="mb-4">{renderProfileForm()}</div>}
-
-        {/* 档案列表（按能力分组） */}
-        {(['llm', 'translate', 'stt', 'tts', 'align', 'speech_eval'] as const).map((cap) => {
-          const rows = (providers.data?.providers ?? []).filter((p) => p.capability === cap);
-          return (
-            <div key={cap} className="mb-4">
-              <h4 className="mb-2 text-xs font-medium text-ochre">{CAP_LABEL[cap]}</h4>
-              {rows.length === 0 ? (
-                <p className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
-                  {cap === 'stt' || cap === 'tts'
-                    ? '未配置 —— 引擎内置本地默认将生效'
-                    : cap === 'translate'
-                      ? '未配置 —— 字幕将不带中文译文（可后补）'
-                      : cap === 'llm'
-                        ? '未配置 —— AI 解析/笔记不可用（推荐先配 GLM/DeepSeek）'
-                        : cap === 'speech_eval'
-                          ? '未配置 —— 跟读口语评分不可用'
-                          : '未配置 —— 词级时间戳已由 STT 提供；音素对齐供跟读精细评分'}
-                </p>
+        {/* 引擎状态卡（白卡） */}
+        <section className="mb-6 rounded-[8px] bg-surface-container-lowest p-4 shadow-sm md:p-5">
+          {/* 状态行：状态点 + 标题 + 状态文案 */}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* 状态点（在线竹青 / 离线破红） */}
+            <span
+              aria-hidden
+              className={`inline-block size-2.5 rounded-full ${engine.data?.healthy ? 'bg-shell-bamboo' : 'bg-destructive'}`}
+            />
+            {/* 卡片标题 */}
+            <h3 className="text-title-sm text-on-surface">本地 AI 引擎（127.0.0.1:8765）</h3>
+            {/* 状态文案 */}
+            <span className="ml-auto text-label-md text-on-surface-variant">
+              {engine.data?.healthy ? '运行中' : '未启动（./scripts/start.sh engine）'}
+            </span>
+          </div>
+          {/* 引擎状态查询失败（失败态与「未启动」分开呈现） */}
+          {engine.isError && (
+            <p role="alert" className="mt-2 text-label-md text-destructive">
+              引擎状态查询失败：{(engine.error as Error | null)?.message ?? '未知错误'}
+            </p>
+          )}
+          {/* 能力徽标格 */}
+          {caps && (
+            <div className="mt-3 grid grid-cols-2 gap-2 text-label-md text-on-surface-variant sm:grid-cols-3">
+              <Cap ok={caps.stt.faster_whisper} label="faster-whisper" />
+              <Cap ok={caps.tts.edge_tts} label="edge-tts" />
+              <Cap ok={caps.tts.kokoro} label="kokoro" />
+              <Cap ok={caps.align.whisperx} label="whisperx" />
+              <Cap ok={caps.align.mfa_docker} label="MFA (Docker)" />
+              <Cap ok={caps.cuda} label={`GPU ${caps.cuda ? '（CUDA）' : ''}`} />
+            </div>
+          )}
+          {/* 引擎在线但能力探测失败：给出原因（EngineInfo.error，此前静默丢弃） */}
+          {engine.data?.error && !caps && (
+            <p role="alert" className="mt-2 text-label-md text-destructive">能力探测失败：{engine.data.error}</p>
+          )}
+          {/* kokoro 模型落盘状态：模块已装而文件未下载时给一键入口（先查本地，缺啥补啥）。
+              kokoro_models 显式为 false 才提示——仍在跑旧代码的引擎进程不回报该字段，
+              undefined 视为未知，不误报「未下载」 */}
+          {caps?.tts.kokoro && caps.tts.kokoro_models === false && (
+            <div className="mt-3 rounded-sm border border-dashed border-outline-variant/60 bg-surface-container-low p-3 text-body-sm text-on-surface-variant">
+              {modelJob.data && (modelJob.data.status === 'queued' || modelJob.data.status === 'running') ? (
+                /* 下载进行中：文案 + 百分比 + 进度条 */
+                <div>
+                  {/* 下载进度文案行（引擎任务回传文案 + 百分比） */}
+                  <div className="flex items-center justify-between text-label-md">
+                    <span>{modelJob.data.message ?? '准备下载…'}</span>
+                    <span>{Math.round(modelJob.data.progress * 100)}%</span>
+                  </div>
+                  {/* 进度条 */}
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-container-highest">
+                    {/* 进度条填充 */}
+                    <div
+                      className="h-full rounded-full bg-shell-seal transition-all"
+                      style={{ width: `${Math.round(modelJob.data.progress * 100)}%` }}
+                    />
+                  </div>
+                </div>
               ) : (
-                rows.map((p) =>
-                  /* 编辑态：在被编辑档案行的原位置就地渲染表单（替换该行） */
-                  draft?.id === p.id ? (
-                    <div key={p.id} className="mb-1.5">{renderProfileForm()}</div>
-                  ) : (
-                    /* 单档案行 */
-                  <div key={p.id} className="deckle mb-1.5 flex items-center gap-3 rounded-md border bg-card px-4 py-2.5 text-sm">
-                    <span className="material-symbols-outlined text-lg text-ochre">
-                      {p.kind === 'cloud' ? 'cloud' : 'dns'}
+                /* 未下载：提示 + 一键下载 + 失败原因 */
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* 提示文案 */}
+                  <span className="text-label-md">
+                    kokoro 模型未下载（模型+音色约 336MB，存 ~/.pinglc/models/kokoro/；已在位的文件只补缺失）
+                  </span>
+                  {/* 一键下载（提交中 / 下载进行中禁用） */}
+                  <button
+                    type="button"
+                    onClick={() => startDownload.mutate()}
+                    disabled={
+                      startDownload.isPending ||
+                      modelJob.data?.status === 'queued' ||
+                      modelJob.data?.status === 'running'
+                    }
+                    className={PRIMARY_BTN_SM}
+                  >
+                    {startDownload.isPending ? '提交中…' : '下载模型'}
+                  </button>
+                  {/* 任务创建失败（POST /api/engine/models/kokoro 抛错）：不显示的话
+                      按钮静默恢复可用，用户无从知道下载任务根本没建 */}
+                  {startDownload.isError && (
+                    <span role="alert" className="text-label-md text-destructive">
+                      下载任务创建失败：{((startDownload.error as Error | null)?.message ?? '').slice(0, 80)}
                     </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate">
-                        {p.name}
-                        {p.isDefault && (
-                          <span className="ml-2 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary">默认</span>
-                        )}
-                      </p>
-                      <p className="truncate text-xs text-muted-foreground">{sublineOf(p)}</p>
-                    </div>
-                    {!p.isDefault && (
-                      <button onClick={() => setDefault.mutate(p.id)} className="rounded border border-border px-2.5 py-1 text-xs">
-                        设为默认
-                      </button>
-                    )}
-                    {/* 编辑：在原位置就地展开表单（PATCH 保存） */}
-                    <button
-                      onClick={() => startEdit(p)}
-                      aria-label="编辑档案"
-                      className="text-muted-foreground hover:text-primary"
-                    >
-                      <span className="material-symbols-outlined text-lg">edit</span>
-                    </button>
-                    <button
-                      onClick={() => {
-                        if (confirm(`删除档案「${p.name}」？`)) remove.mutate(p.id);
-                      }}
-                      aria-label="删除档案"
-                      className="text-muted-foreground hover:text-destructive"
-                    >
-                      <span className="material-symbols-outlined text-lg">delete</span>
-                    </button>
-                    </div>
-                  )
-                )
+                  )}
+                  {/* 下载任务失败原因 */}
+                  {modelJob.data?.status === 'failed' && (
+                    <span role="alert" className="text-label-md text-destructive">下载失败：{modelJob.data.error}</span>
+                  )}
+                  {/* 进度轮询持续失败（服务不可达超重试上限）：任务本身可能仍在跑 */}
+                  {modelJob.isError && (
+                    <span role="alert" className="text-label-md text-destructive">
+                      进度查询失败（服务不可达），可稍后回来查看
+                    </span>
+                  )}
+                </div>
               )}
             </div>
-          );
-        })}
-      </section>
+          )}
+        </section>
 
-      {/* 使用说明 */}
-      <section className="deckle mt-8 rounded-md border bg-card p-4 text-xs leading-relaxed text-muted-foreground">
-        <p className="mb-1 font-medium text-foreground">云端端点示例（OpenAI 兼容 /v1 结尾）</p>
-        <p>智谱 GLM：https://open.bigmodel.cn/api/paas/v4 ｜ DeepSeek：https://api.deepseek.com/v1</p>
-        <p>本地 hy-MT2（自部署 vLLM/Ollama）：http://127.0.0.1:8000/v1（无需 Key）</p>
-        <p className="mb-1 mt-3 font-medium text-foreground">口语评测（跟读评分）</p>
-        <p>
-          腾讯云智聆口语评测（新版）：控制台开通服务并购买套餐包（初次接入有 9.9 元调试包）；
-          AppId 为账号 AppID，SecretId/SecretKey 在「访问管理 → API 密钥管理」创建；
-          服务地址填 wss://soe.cloud.tencent.com/soe/api。未配置时跟读评分自动降级本地近似评分。
-        </p>
-      </section>
+        {/* 档案管理 */}
+        <section>
+          {/* 区头：标题 + 新增档案 */}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            {/* 区标题 */}
+            <h3 className="text-title-sm text-on-surface">AI 服务档案（按能力可配多个，默认档案即时生效）</h3>
+            {/* 新增档案（展开空白表单） */}
+            <button
+              type="button"
+              onClick={() => {
+                // 测试结果/获取模型属于上一个表单，随切换重置
+                resetAux();
+                setDraft(blankDraft());
+              }}
+              className={PRIMARY_BTN_SM}
+            >
+              <span aria-hidden className="material-symbols-outlined text-base">add</span>
+              新增档案
+            </button>
+          </div>
+
+          {/* 档案列表查询失败（失败态不落「未配置」空态） */}
+          {providers.isError && (
+            <p role="alert" className="mb-3 text-label-md text-destructive">
+              档案列表装载失败：{(providers.error as Error | null)?.message ?? '未知错误'}
+            </p>
+          )}
+
+          {/* 新增表单（编辑表单在对应档案行的原位置就地渲染） */}
+          {draft && !draft.id && <div className="mb-4">{renderProfileForm()}</div>}
+
+          {/* 档案列表（按能力分组） */}
+          {(['llm', 'translate', 'stt', 'tts', 'align', 'speech_eval'] as const).map((cap) => {
+            const rows = (providers.data?.providers ?? []).filter((p) => p.capability === cap);
+            return (
+              /* 单个能力分组 */
+              <div key={cap} className="mb-4">
+                {/* 能力分组标题 */}
+                <h4 className="mb-2 text-label-sm uppercase tracking-wider text-outline">{CAP_LABEL[cap]}</h4>
+                {rows.length === 0 ? (
+                  /* 未配置提示 */
+                  <p className="rounded-sm border border-dashed border-outline-variant/60 px-3 py-2 text-body-sm text-on-surface-variant">
+                    {unconfiguredHint(cap)}
+                  </p>
+                ) : (
+                  rows.map((p) =>
+                    /* 编辑态：在被编辑档案行的原位置就地渲染表单（替换该行） */
+                    draft?.id === p.id ? (
+                      <div key={p.id} className="mb-1.5">{renderProfileForm()}</div>
+                    ) : (
+                      /* 单档案行（白卡行卡） */
+                      <div
+                        key={p.id}
+                        className="mb-1.5 flex items-center gap-3 rounded-[8px] bg-surface-container-lowest px-4 py-2.5 shadow-sm"
+                      >
+                        {/* 云端 / 本地图标 */}
+                        <span aria-hidden className="material-symbols-outlined text-lg text-outline">
+                          {p.kind === 'cloud' ? 'cloud' : 'dns'}
+                        </span>
+                        {/* 名称与副文案 */}
+                        <div className="min-w-0 flex-1">
+                          {/* 档案名 + 默认签 */}
+                          <p className="truncate text-title-sm text-on-surface">
+                            {p.name}
+                            {p.isDefault && (
+                              <span className="ml-2 rounded-sm bg-primary-fixed/60 px-2 py-0.5 text-label-sm text-shell-seal">
+                                默认
+                              </span>
+                            )}
+                          </p>
+                          {/* 副文案（端点 · 模型 · Key 状态） */}
+                          <p className="truncate text-label-md text-outline">{sublineOf(p)}</p>
+                        </div>
+                        {/* 设为默认（仅非默认档案显示） */}
+                        {!p.isDefault && (
+                          <button type="button" onClick={() => setDefault.mutate(p.id)} className={SECONDARY_BTN_SM}>
+                            设为默认
+                          </button>
+                        )}
+                        {/* 编辑：在原位置就地展开表单（PATCH 保存） */}
+                        <button
+                          type="button"
+                          onClick={() => startEdit(p)}
+                          aria-label="编辑档案"
+                          title="编辑档案"
+                          className="flex size-8 shrink-0 items-center justify-center rounded-sm text-outline transition-colors hover:bg-surface-container-low hover:text-on-surface"
+                        >
+                          <span aria-hidden className="material-symbols-outlined text-lg">edit</span>
+                        </button>
+                        {/* 删除：走共享确认弹窗 */}
+                        <button
+                          type="button"
+                          onClick={() => setDeleting(p)}
+                          aria-label="删除档案"
+                          title="删除档案"
+                          className="flex size-8 shrink-0 items-center justify-center rounded-sm text-outline transition-colors hover:bg-destructive/10 hover:text-destructive"
+                        >
+                          <span aria-hidden className="material-symbols-outlined text-lg">delete</span>
+                        </button>
+                      </div>
+                    ),
+                  )
+                )}
+              </div>
+            );
+          })}
+        </section>
+
+        {/* 使用说明（浅卡） */}
+        <section className="mt-8 rounded-[8px] bg-surface-container-low p-5 text-body-sm leading-relaxed text-on-surface-variant">
+          {/* 小标：云端端点示例 */}
+          <p className="mb-1 text-title-sm text-on-surface">云端端点示例（OpenAI 兼容 /v1 结尾）</p>
+          {/* 示例端点 */}
+          <p>智谱 GLM：https://open.bigmodel.cn/api/paas/v4 ｜ DeepSeek：https://api.deepseek.com/v1</p>
+          {/* 本地翻译模型端点 */}
+          <p>本地 hy-MT2（自部署 vLLM/Ollama）：http://127.0.0.1:8000/v1（无需 Key）</p>
+          {/* 小标：口语评测 */}
+          <p className="mb-1 mt-3 text-title-sm text-on-surface">口语评测（跟读评分）</p>
+          {/* 口语评测接入说明 */}
+          <p>
+            腾讯云智聆口语评测（新版）：控制台开通服务并购买套餐包（初次接入有 9.9 元调试包）；
+            AppId 为账号 AppID，SecretId/SecretKey 在「访问管理 → API 密钥管理」创建；
+            服务地址填 wss://soe.cloud.tencent.com/soe/api。未配置时跟读评分自动降级本地近似评分。
+          </p>
+        </section>
+
+        {/* 删除档案确认（共享确认弹窗，替代原生 confirm；失败就地展示） */}
+        <ConfirmDialog
+          open={!!deleting}
+          title="删除档案"
+          icon="delete"
+          destructive
+          confirmLabel="确认删除"
+          pending={remove.isPending}
+          error={remove.isError ? remove.error.message : null}
+          onConfirm={() => deleting && remove.mutate(deleting.id)}
+          onClose={() => {
+            remove.reset();
+            setDeleting(null);
+          }}
+          body={<>删除档案「{deleting?.name}」？删除后不可恢复。</>}
+        />
+      </div>
     </div>
   );
 }
@@ -1072,7 +1235,7 @@ function UrlKeyFields({
     <>
       {/* 端点/服务地址（双列宽；变更时由调用方的 onUrlChange 重置附属结果） */}
       <label className="flex flex-col gap-1 md:col-span-2">
-        <span className="text-xs text-muted-foreground">{urlLabel}</span>
+        <span className="text-label-sm text-outline">{urlLabel}</span>
         <input
           value={draft.endpointUrl}
           onChange={(e) => {
@@ -1081,18 +1244,18 @@ function UrlKeyFields({
           }}
           placeholder={urlPlaceholder}
           required
-          className="rounded border border-input bg-background px-2 py-1.5"
+          className={FORM_INPUT_CLS}
         />
       </label>
       {/* 密钥（敏感凭据，走 apiKey 字段：只进不出，编辑留空=保持原值） */}
       <label className="flex flex-col gap-1">
-        <span className="text-xs text-muted-foreground">{keyLabel}</span>
+        <span className="text-label-sm text-outline">{keyLabel}</span>
         <input
           value={draft.apiKey}
           onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })}
           type="password"
           placeholder={keyPlaceholder}
-          className="rounded border border-input bg-background px-2 py-1.5"
+          className={FORM_INPUT_CLS}
         />
       </label>
     </>
@@ -1146,14 +1309,14 @@ function ComboboxInput({
         }}
         placeholder={placeholder}
         required={required}
-        className="w-full rounded border border-input bg-background px-2 py-1.5 pr-7"
+        className={`${FORM_INPUT_CLS} w-full pr-7`}
       />
       {/* 展开/收起切换箭头 */}
       <button
         type="button"
         aria-label={open ? '收起选项' : '展开选项'}
         onClick={() => setOpen((o) => !o)}
-        className="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground"
+        className="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 text-outline transition-colors hover:text-on-surface"
       >
         <span className={`material-symbols-outlined text-base transition-transform ${open ? 'rotate-180' : ''}`}>
           expand_more
@@ -1163,7 +1326,7 @@ function ComboboxInput({
       {open && options.length > 0 && (
         <div
           role="listbox"
-          className="deckle absolute inset-x-0 top-full z-20 mt-1 max-h-48 overflow-y-auto rounded-md border bg-card"
+          className="absolute inset-x-0 top-full z-20 mt-1 max-h-48 overflow-y-auto rounded-[8px] bg-surface-container-lowest p-1 shadow-panel"
         >
           {options.map((o) => (
             <button
@@ -1175,14 +1338,14 @@ function ComboboxInput({
                 onChange(o.value);
                 setOpen(false);
               }}
-              className={`block w-full px-3 py-1.5 text-left text-xs ${
-                o.value === value ? 'bg-accent text-primary' : 'hover:bg-accent'
+              className={`block w-full rounded-sm px-3 py-1.5 text-left text-body-sm ${
+                o.value === value ? 'bg-primary-fixed/60 text-shell-seal' : 'hover:bg-surface-container-low'
               }`}
             >
               {/* 选项值（实际写入档案的模型名/音色名） */}
               <span className="block truncate">{o.value}</span>
               {/* 辅助说明行（有则显示） */}
-              {o.label && <span className="block truncate text-[10px] text-muted-foreground">{o.label}</span>}
+              {o.label && <span className="block truncate text-label-sm text-outline">{o.label}</span>}
             </button>
           ))}
         </div>
@@ -1228,9 +1391,12 @@ function sublineOf(p: ProviderDTO): string {
 function Cap({ ok, label }: { ok: boolean; label: string }) {
   return (
     <span className="flex items-center gap-1.5">
-      <span className={`inline-block size-1.5 rounded-full ${ok ? 'bg-secondary' : 'bg-border'}`} />
+      {/* 可用性圆点（可用竹青 / 不可用浅灰） */}
+      <span className={`inline-block size-1.5 rounded-full ${ok ? 'bg-shell-bamboo' : 'bg-surface-container-highest'}`} />
+      {/* 能力名 */}
       {label}
-      {!ok && <span className="text-[10px] text-border">（未安装）</span>}
+      {/* 未安装括注 */}
+      {!ok && <span className="text-label-sm text-outline">（未安装）</span>}
     </span>
   );
 }

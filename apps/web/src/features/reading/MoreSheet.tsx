@@ -21,6 +21,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { InlineConfirm } from '@/components/InlineConfirm';
 import { FOCUSABLE_SELECTOR } from '@/lib/focus';
 import type { MaterialDetail } from '@/lib/api';
 import {
@@ -445,28 +446,14 @@ export function MoreSheet({
                     重新转写
                   </button>
                 </div>
-                {/* 行内确认条：警示文案单源（与桌面 confirm 同一句）；换目标自动换文案 */}
+                {/* 行内确认条：警示文案单源（与桌面确认弹窗同一句）；换目标自动换文案 */}
                 {confirmAsk && (
-                  <div className="mt-1 flex items-center gap-2 rounded-sm border border-destructive/40 bg-destructive/5 px-2.5 py-2">
-                    <span className="min-w-0 flex-1 text-label-md leading-snug text-on-surface">
-                      {confirmAsk === 'retranslate' ? `${RETRANSLATE_WARNING}，确定？` : `${RESTT_WARNING}，确定？`}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmAsk(null)}
-                      className="shrink-0 rounded-sm bg-surface-container px-2.5 py-1.5 text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
-                    >
-                      取消
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onConfirmRedo}
-                      disabled={busy}
-                      className="shrink-0 rounded-sm bg-destructive px-2.5 py-1.5 text-label-md font-medium text-destructive-foreground shadow-sm transition-colors hover:bg-primary-hover disabled:opacity-40"
-                    >
-                      确认
-                    </button>
-                  </div>
+                  <InlineConfirm
+                    message={confirmAsk === 'retranslate' ? `${RETRANSLATE_WARNING}，确定？` : `${RESTT_WARNING}，确定？`}
+                    onConfirm={onConfirmRedo}
+                    onCancel={() => setConfirmAsk(null)}
+                    disabled={busy}
+                  />
                 )}
               </div>
             )}

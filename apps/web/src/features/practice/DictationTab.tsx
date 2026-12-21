@@ -21,7 +21,7 @@ type DictationMode = 'assembly' | 'full';
 /** 逐词判分着色单表（早返回查表替代嵌套三元）：correct 竹青 / typo 赭褐 /
  *  extra 多写删除线 / wrong·missing 漏写错写波浪线 */
 const DIFF_TONE: Record<WordDiffStatus, string> = {
-  correct: 'text-secondary',
+  correct: 'text-shell-bamboo',
   typo: 'text-ochre',
   extra: 'text-destructive line-through',
   wrong: 'text-destructive underline decoration-wavy',
@@ -86,9 +86,9 @@ export function DictationTab({ cues }: { cues: CueDTO[] }) {
    *  整体正确绿；否则逐位对错红绿（空值兜底替代裸断言） */
   const slotClass = (ti: number, pos: number): string => {
     if (!checked) return 'border-transparent text-on-surface';
-    if (assemblyCorrect) return 'border-secondary text-secondary';
+    if (assemblyCorrect) return 'border-shell-bamboo text-shell-bamboo';
     return (targetWords[pos] ?? '').toLowerCase() === (tiles[ti] ?? '').toLowerCase()
-      ? 'border-secondary text-secondary'
+      ? 'border-shell-bamboo text-shell-bamboo'
       : 'border-destructive text-destructive';
   };
 
@@ -121,7 +121,7 @@ export function DictationTab({ cues }: { cues: CueDTO[] }) {
       </div>
 
       {/* 句导航 + 听句 */}
-      <div className="flex items-center gap-2 text-sm">
+      <div className="flex items-center gap-2 text-label-md">
         <button onClick={() => goto(index - 1)} disabled={index === 0} className="rounded-sm bg-surface-container px-3 py-1.5 text-label-md text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40">
           ‹ 上一句
         </button>
@@ -182,7 +182,7 @@ export function DictationTab({ cues }: { cues: CueDTO[] }) {
           </div>
           {/* 校验结果与操作 */}
           {checked ? (
-            <div className={`rounded-sm border p-3 text-body-sm ${assemblyCorrect ? 'border-secondary/40 bg-secondary/5 text-secondary' : 'border-destructive/40 bg-destructive/5 text-destructive'}`}>
+            <div className={`rounded-sm border p-3 text-body-sm ${assemblyCorrect ? 'border-shell-bamboo/40 bg-shell-bamboo/10 text-shell-bamboo' : 'border-destructive/40 bg-destructive/5 text-destructive'}`}>
               {assemblyCorrect ? '✓ 拼对了！' : '× 顺序或用词有误（红块位置不对），再试一次'}
             </div>
           ) : null}

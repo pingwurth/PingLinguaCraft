@@ -1,13 +1,13 @@
 'use client';
 
 /**
- * 分页控件（纸墨风共享组件）
+ * 分页控件（共享组件）
  *
  * 上一页/下一页 + 页码窗格：首页、末页与当前页 ±1 恒在，间隙收窄为省略号，
  * 总页数较少（≤ 7）时全量平铺。受控组件——页码由父层持有，本组件只上抛
  * 翻页意图；数据拉取与列表切片由调用方自理。单页（totalPages ≤ 1）返回
- * null 自动隐藏，调用方可恒渲染无需判空。样式走 surface-container 令牌族
- * （与藏经阁筛选药丸同源），无裸色值。
+ * null 自动隐藏，调用方可恒渲染无需判空。样式与首页分段药丸同源
+ * （压印槽 + 活动态白底染深朱），无裸色值。
  */
 
 /**
@@ -63,17 +63,20 @@ export function Pagination({
   /** 钳位翻页：目标页码收敛到 [1, totalPages] 再上抛，防越界页码外漏 */
   const go = (p: number) => onChange(Math.min(totalPages, Math.max(1, p)));
 
-  /** 页码/翻页钮统一样式：选中段仿筛选药丸（container-highest 槽 + 浓墨字），未选弱化 */
+  /** 页码/翻页钮统一样式：活动态白底染深朱 + 轻投影（首页分段药丸同款），未选弱化 */
   const btnCls = (active: boolean) =>
-    `flex size-9 items-center justify-center rounded-xl text-title-sm transition-colors ${
+    `flex size-9 items-center justify-center rounded-sm text-title-sm transition-colors ${
       active
-        ? 'bg-surface-container-highest font-medium text-on-surface'
-        : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
+        ? 'bg-surface-container-lowest font-semibold text-shell-seal shadow-sm'
+        : 'text-on-surface-variant hover:text-on-surface'
     }`;
 
   return (
-    /* 分页导航（无障碍名由 label 注入） */
-    <nav aria-label={label} className="flex items-center gap-1">
+    /* 分页导航（无障碍名由 label 注入）：压印槽包裹全部页码钮 */
+    <nav
+      aria-label={label}
+      className="flex items-center gap-0.5 rounded-[8px] bg-surface-container-low p-1 text-label-md text-on-surface-variant"
+    >
       {/* 上一页钮：首页禁用 */}
       <button
         type="button"
@@ -90,7 +93,7 @@ export function Pagination({
           <span
             key={`ellipsis-${i}`}
             aria-hidden
-            className="flex size-9 items-center justify-center text-on-surface-variant"
+            className="flex size-9 items-center justify-center text-outline"
           >
             …
           </span>

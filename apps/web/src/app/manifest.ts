@@ -21,8 +21,9 @@ export default function manifest(): MetadataRoute.Manifest {
     /* 独立窗口；不锁定方向（横屏看视频是主用例之一） */
     display: 'standalone',
     start_url: '/',
-    background_color: '#fbf9f5',
-    theme_color: '#fbf9f5',
+    /* 启动底色与状态栏色 = 案头冷灰页底（与页面容器同色，启动瞬间不闪暖纸色） */
+    background_color: '#f9f9fc',
+    theme_color: '#f9f9fc',
     icons: [
       {
         src: '/icon.svg',

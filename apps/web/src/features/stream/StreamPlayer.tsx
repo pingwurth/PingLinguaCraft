@@ -11,6 +11,8 @@
  *   （浏览器自动播放手势限制），用户点播放后连播不再需要手势
  * - 字幕瀑布：激活句居中滚动，已过句淡出（窗口化渲染），点任意句跳播
  * - 控制：播放/暂停、上一句/下一句、倍速、进度条（点击跳转）
+ * 视觉：案头壳稿冷灰词汇，与首页同构（当前材 chip 深朱实底、激活句浅朱底 +
+ * 左缘深朱条，与双语精读激活行同款；页内边距由语流页容器承担）
  */
 
 import Link from 'next/link';
@@ -22,6 +24,7 @@ import { useProgressReporter } from '@/features/player/useProgressReporter';
 import { PLAYER_RATES, RESUME_SEEK_MIN_MS, clampSeekMs, resolveResumeSeekMs } from '@/features/player/rates';
 import { api, type CueDTO, type StreamQueueItem } from '@/lib/api';
 import { fmtClock } from '@/lib/format';
+import { SECONDARY_BTN_SM } from '@/lib/ui-classes';
 
 /**
  * 语流播放器
@@ -246,11 +249,11 @@ export function StreamPlayer({ queue }: { queue: StreamQueueItem[] }) {
 
   // 空队列占位（hooks 全部执行完之后的早退——hooks 数量不能随渲染变化）
   if (!current) {
-    return <div className="p-10 text-center text-sm text-muted-foreground">语流队列为空</div>;
+    return <p className="py-16 text-center text-body-sm text-on-surface-variant">语流队列为空</p>;
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col px-3 pb-6 pt-3 md:px-8 md:pt-6">
+    <div className="mx-auto flex w-full max-w-3xl flex-col">
       {/* 隐藏媒体元素（size-0 保 DOM 存活；音频/视频统一走 /api/media 流） */}
       <video
         ref={mediaRef}
@@ -265,38 +268,48 @@ export function StreamPlayer({ queue }: { queue: StreamQueueItem[] }) {
       />
 
       {/* ===== 头部：当前材料 + 去精读入口 ===== */}
-      <header className="mb-1 flex items-baseline gap-2">
+      <header className="mb-3 flex items-center gap-3">
         <div className="min-w-0">
-          <p className="truncate text-xs text-muted-foreground">{current.collectionName}</p>
-          <h1 className="truncate font-serif text-lg leading-tight md:text-xl">{current.title}</h1>
+          {/* 所属卷名（小签） */}
+          <p className="truncate text-label-sm uppercase tracking-wider text-outline">{current.collectionName}</p>
+          {/* 当前材料标题（衬线；与精读页题名同字阶） */}
+          <h1 className="truncate font-serif text-headline-sm font-normal tracking-tight text-on-surface md:text-headline-md">
+            {current.title}
+          </h1>
         </div>
-        <Link
-          href={`/material/${current.id}`}
-          className="ml-auto shrink-0 rounded-md border border-ochre/40 px-2.5 py-1 text-xs text-ochre"
-        >
-          去精读 →
+        {/* 去精读：压印次按钮 */}
+        <Link href={`/material/${current.id}`} className={SECONDARY_BTN_SM}>
+          <span aria-hidden className="material-symbols-outlined text-sm">menu_book</span>
+          去精读
         </Link>
       </header>
 
-      {/* ===== 队列 chips（横向滚动，点击换材） ===== */}
-      <nav className="mb-2 flex gap-1.5 overflow-x-auto pb-1">
+      {/* ===== 队列 chips（横向滚动，点击换材）：当前材深朱实底，其余白卡 ===== */}
+      <nav aria-label="语流队列" className="mb-3 flex gap-1.5 overflow-x-auto pb-1">
         {queue.map((item, i) => (
           /* 点 chip 换材：默认接上次研习位置续播（与队列「最近研习优先」语义
              一致）；点前正在播则接力自动播——否则 src 换载会静默停住，用户
              还得再点一次播放 */
           <button
             key={item.id}
+            aria-pressed={item.id === current?.id}
             onClick={() => switchTo(i, { autoPlay: usePlayer.getState().isPlaying })}
-            className={`flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-xs transition-colors ${
+            className={`flex shrink-0 items-center gap-1 rounded-sm px-3 py-1.5 text-label-md shadow-sm transition-colors ${
               item.id === current?.id
-                ? 'bg-primary text-primary-foreground'
-                : 'border border-border text-muted-foreground hover:text-foreground'
+                ? 'bg-shell-seal text-on-shell-seal'
+                : 'bg-surface-container-lowest text-on-surface-variant hover:text-on-surface'
             }`}
           >
-            {/* 听过一遍的材料打勾标记 */}
+            {/* 听过一遍的材料打勾标记（竹青 = 已完成；当前材随深朱底反白） */}
             {item.progress?.listenedThrough && (
-              <span className="material-symbols-outlined text-sm">check_circle</span>
+              <span
+                aria-hidden
+                className={`material-symbols-outlined text-sm ${item.id === current?.id ? '' : 'text-shell-bamboo'}`}
+              >
+                check_circle
+              </span>
             )}
+            {/* 材料标题（超长截断） */}
             <span className="max-w-36 truncate">{item.title}</span>
           </button>
         ))}
@@ -310,48 +323,51 @@ export function StreamPlayer({ queue }: { queue: StreamQueueItem[] }) {
           {(() => {
             /* 三态早返回（装载中/失败可重试/瀑布），不嵌套三元 */
             if (cuesQuery.isLoading) {
-              return <p className="text-center text-sm text-muted-foreground">字幕装载中…</p>;
+              return <p className="text-center text-body-sm text-on-surface-variant">字幕装载中…</p>;
             }
             if (cuesQuery.isError && !cuesQuery.data) {
               /* 装载失败可见可重试：静默空白会让用户以为该材料没有字幕 */
               return (
-                <div className="flex flex-col items-center gap-2 py-8 text-center">
-                  <p className="text-sm text-muted-foreground">字幕装载失败</p>
-                  <button
-                    type="button"
-                    onClick={() => void cuesQuery.refetch()}
-                    className="rounded-md border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
-                  >
+                <div className="flex flex-col items-center gap-3 py-8 text-center">
+                  <p className="text-body-sm text-destructive">字幕装载失败：{cuesQuery.error.message}</p>
+                  <button type="button" onClick={() => void cuesQuery.refetch()} className={SECONDARY_BTN_SM}>
                     重试
                   </button>
                 </div>
               );
             }
+            /** 瀑布行形态（早返回拍平三态：激活 = 浅朱底 + 投影 / 已过 = 淡出 / 预读 = 半淡） */
+            const rowCls = (isActive: boolean, isPast: boolean) => {
+              if (isActive) return 'bg-primary-fixed/40 shadow-sm';
+              if (isPast) return 'opacity-40 hover:opacity-70';
+              return 'opacity-75 hover:opacity-100';
+            };
             return windowCues.map((cue) => {
               const active = cue.index === activeCueIndex;
               const past = activeCueIndex >= 0 && cue.index < activeCueIndex;
               return (
-                /* 单句卡片：当前句浓墨大字 + 朱砂左线；已过句淡出；点击跳播 */
+                /* 单句卡：当前句浅朱底 + 左缘深朱条（双语精读激活行同款）；已过句淡出；点击跳播 */
                 <div
                   key={cue.id}
                   ref={active ? activeSentenceRef : undefined}
                   onClick={() => seekCue(cue.index)}
-                  className={`cursor-pointer rounded-md border-l-4 px-3 py-1 transition-colors ${
-                    active
-                      ? 'border-primary bg-card'
-                      : past
-                        ? 'border-transparent opacity-40 hover:opacity-70'
-                        : 'border-transparent opacity-75 hover:opacity-100'
-                  }`}
+                  className={`relative cursor-pointer rounded-[8px] px-4 py-2 transition-colors ${rowCls(active, past)}`}
                 >
-                  <p className={`font-serif leading-relaxed ${active ? 'text-xl md:text-2xl' : 'text-base md:text-lg'}`}>
+                  {/* 激活句左缘色条 */}
+                  {active && (
+                    <span aria-hidden className="absolute inset-y-0 left-0 w-1 rounded-l-[8px] bg-shell-seal" />
+                  )}
+                  {/* 英文原句（当前句大字） */}
+                  <p
+                    className={`font-serif leading-relaxed ${
+                      active ? 'text-xl text-on-surface md:text-2xl' : 'text-base text-on-surface-variant md:text-lg'
+                    }`}
+                  >
                     {cue.textEn}
                   </p>
                   {/* 中文译文（无译文材料不渲染） */}
                   {cue.textZh && (
-                    <p className={`mt-1 text-sm leading-relaxed ${active ? 'text-foreground' : 'text-muted-foreground'}`}>
-                      {cue.textZh}
-                    </p>
+                    <p className="mt-1 text-body-sm leading-relaxed text-on-surface-variant">{cue.textZh}</p>
                   )}
                 </div>
               );
@@ -363,51 +379,58 @@ export function StreamPlayer({ queue }: { queue: StreamQueueItem[] }) {
       {/* ===== 控制条（常驻：语流是顺听模式，不套用精读页的渐隐策略） ===== */}
       <div className="mt-3 space-y-2">
         {/* 进度条 + 时间 */}
-        <div className="flex items-center gap-2 text-xs tabular-nums text-muted-foreground">
+        <div className="flex items-center gap-2 text-label-md tabular-nums text-outline">
+          {/* 当前播放位置 */}
           <span>{fmtClock(currentTimeMs)}</span>
-          {/* 可点击进度条：当前材料内跳转 */}
-          <div onClick={onScrubClick} className="h-1.5 flex-1 cursor-pointer overflow-hidden rounded-full bg-border">
-            <div className="h-full bg-primary transition-all duration-300" style={{ width: `${(currentTimeMs / duration) * 100}%` }} />
+          {/* 可点击进度条：当前材料内跳转（槽 = 最高阶容器，填充 = 深朱） */}
+          <div
+            onClick={onScrubClick}
+            className="h-1.5 flex-1 cursor-pointer overflow-hidden rounded-full bg-surface-container-highest"
+          >
+            <div className="h-full bg-shell-seal transition-all duration-300" style={{ width: `${(currentTimeMs / duration) * 100}%` }} />
           </div>
+          {/* 总时长 */}
           <span>{fmtClock(durationMs)}</span>
         </div>
         {/* 按钮组 */}
         <div className="flex items-center justify-center gap-2">
-          {/* 上一句 */}
+          {/* 上一句（压印圆钮） */}
           <button
             onClick={() => seekSentence(-1)}
             aria-label="上一句"
-            className="flex size-10 items-center justify-center rounded-full text-foreground hover:bg-accent"
+            className="flex size-11 items-center justify-center rounded-full bg-surface-container text-on-surface transition-colors hover:bg-surface-container-high"
           >
-            <span className="material-symbols-outlined text-2xl">skip_previous</span>
+            <span aria-hidden className="material-symbols-outlined text-2xl">skip_previous</span>
           </button>
-          {/* 播放/暂停（朱砂主按钮） */}
+          {/* 播放/暂停（深朱主圆钮） */}
           <button
             onClick={() => void togglePlay()}
             aria-label={isPlaying ? '暂停' : '播放'}
-            className="flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary-hover"
+            className="flex size-14 items-center justify-center rounded-full bg-shell-seal text-on-shell-seal shadow-sm transition-colors hover:bg-primary"
           >
-            <span className="material-symbols-outlined text-3xl">{isPlaying ? 'pause' : 'play_arrow'}</span>
+            <span aria-hidden className="material-symbols-outlined text-3xl">{isPlaying ? 'pause' : 'play_arrow'}</span>
           </button>
           {/* 下一句（队尾时钳到末句重播） */}
           <button
             onClick={() => seekSentence(1)}
             aria-label="下一句"
-            className="flex size-10 items-center justify-center rounded-full text-foreground hover:bg-accent"
+            className="flex size-11 items-center justify-center rounded-full bg-surface-container text-on-surface transition-colors hover:bg-surface-container-high"
           >
-            <span className="material-symbols-outlined text-2xl">skip_next</span>
+            <span aria-hidden className="material-symbols-outlined text-2xl">skip_next</span>
           </button>
           {/* 倍速菜单 */}
           <div className="relative ml-2">
+            {/* 倍速开关（压印次按钮） */}
             <button
               onClick={() => setRateMenu((v) => !v)}
-              className="rounded-md border border-border px-2.5 py-1.5 text-xs tabular-nums text-foreground"
+              aria-expanded={rateMenu}
+              className={`${SECONDARY_BTN_SM} tabular-nums`}
             >
               {rate}x
             </button>
-            {/* 倍速档位弹出层 */}
+            {/* 倍速档位浮层（白卡浮层；活动档浅朱染底，与精读页播放器同款） */}
             {rateMenu && (
-              <div className="absolute bottom-10 right-0 z-10 w-20 overflow-hidden rounded-md border bg-card shadow-sm">
+              <div className="absolute bottom-full right-0 z-10 mb-2 w-20 rounded-[8px] bg-surface-container-lowest p-1 shadow-panel">
                 {PLAYER_RATES.map((r) => (
                   <button
                     key={r}
@@ -415,8 +438,9 @@ export function StreamPlayer({ queue }: { queue: StreamQueueItem[] }) {
                       setRate(r);
                       setRateMenu(false);
                     }}
-                    className={`block w-full px-3 py-2 text-left text-xs tabular-nums hover:bg-accent ${
-                      r === rate ? 'font-medium text-primary' : 'text-foreground'
+                    aria-pressed={r === rate}
+                    className={`block w-full rounded-xs px-3 py-1.5 text-left text-label-md tabular-nums transition-colors ${
+                      r === rate ? 'bg-primary-fixed/60 font-bold text-shell-seal' : 'text-on-surface hover:bg-surface-container'
                     }`}
                   >
                     {r}x
@@ -427,7 +451,7 @@ export function StreamPlayer({ queue }: { queue: StreamQueueItem[] }) {
           </div>
         </div>
         {/* 队列位置提示 */}
-        <p className="text-center text-[11px] text-muted-foreground">
+        <p className="text-center text-label-sm text-outline">
           语流第 {safeIndex + 1} / {queue.length} 卷{isLast ? ' · 已到队尾' : ''}
         </p>
       </div>

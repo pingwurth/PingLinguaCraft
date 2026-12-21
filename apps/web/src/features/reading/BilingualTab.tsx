@@ -10,18 +10,24 @@
  * - 卷级操作（导入字幕/导出/整卷重译/重 STT）收在桌面工具条（<md 隐藏——移动端
  *   入口是精读页顶栏 ⋮ 的「更多」抽屉），动作与口径单源 useMaterialActions，
  *   跟播开关状态在页面层（props 下发，切页签不丢）
+ * - 确认与失败提示：导入字幕 / 重新 STT / 整卷重译走共享确认弹窗（ConfirmDialog，
+ *   警示文案与移动端抽屉单源）；句段操作与字幕导入失败在列表上方提示条就地展示；
+ *   编辑弹窗内的删除用行内确认条（InlineConfirm）——确认弹窗不叠在模态上
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useMutation } from '@tanstack/react-query';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { InlineConfirm } from '@/components/InlineConfirm';
 import { usePlayer } from '@/features/player/store';
 import { api, type CueDTO, type MaterialDetail } from '@/lib/api';
 import { FOCUSABLE_SELECTOR } from '@/lib/focus';
-import { INPUT_CLS } from '@/lib/ui-classes';
+import { INPUT_CLS, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 import {
   IMPORT_SUBTITLES_WARNING,
   RESTT_WARNING,
+  RETRANSLATE_WARNING,
   subtitleExportUrl,
   type MaterialActions,
 } from './useMaterialActions';
@@ -34,6 +40,34 @@ import { JobProgressBar } from './JobProgressBar';
  */
 const FOLLOW_HOLD_MS = 2500;
 const followHoldUntil = { at: 0 };
+
+/** 桌面工具条待确认的卷级操作键 */
+type AskKey = 'import' | 'restt' | 'retranslate';
+
+/** 待确认操作的弹窗文案（标题 / 图标 / 警示正文 / 确认钮文案 / 是否破坏性；警示单源 useMaterialActions） */
+const ASK_META: Record<AskKey, { title: string; icon: string; body: string; confirmLabel: string; destructive: boolean }> = {
+  import: {
+    title: '导入字幕',
+    icon: 'upload',
+    body: `${IMPORT_SUBTITLES_WARNING}；纯英文字幕导入后自动挂重译管线。`,
+    confirmLabel: '确认导入',
+    destructive: false,
+  },
+  restt: {
+    title: '重新 STT',
+    icon: 'graphic_eq',
+    body: `${RESTT_WARNING}，确定？`,
+    confirmLabel: '确认重新 STT',
+    destructive: true,
+  },
+  retranslate: {
+    title: '整卷重译',
+    icon: 'translate',
+    body: `${RETRANSLATE_WARNING}，确定？`,
+    confirmLabel: '确认整卷重译',
+    destructive: true,
+  },
+};
 
 /**
  * 双语精读标签页
@@ -59,6 +93,12 @@ export function BilingualTab({
   const activeCueIndex = usePlayer((s) => s.activeCueIndex);
   const listRef = useRef<HTMLDivElement>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
+  /* 桌面工具条待确认的卷级操作（null = 无待确认） */
+  const [ask, setAsk] = useState<AskKey | null>(null);
+  /* 隐藏文件输入引用：确认导入后在确认钮的用户手势内程序触发系统文件选择器 */
+  const importRef = useRef<HTMLInputElement>(null);
+  /* 句段操作 / 字幕导入失败的就地提示（null = 无）；每次操作前先清 */
+  const [opError, setOpError] = useState<string | null>(null);
 
   /* follow/editingId 的 ref 镜像：滚动函数被切句 effect 与让位回弹计时器
      共用，后者闭包里的 React state 会过期，统一读 ref 取最新值 */
@@ -118,10 +158,10 @@ export function BilingualTab({
      本组件只保留句级 mutation；refresh 别名沿用既有 onSuccess 写法 */
   const refresh = actions.refresh;
 
-  /** 句段操作失败的统一提示：低频操作用 alert（错误文案来自 api() 统一契约），
-   *  此前五个 mutation 只有 onSuccess——删除/插入/重译失败界面毫无反馈，用户
-   *  误以为成功 */
-  const opAlert = (label: string) => (err: Error) => alert(`${label}失败：${err.message}`);
+  /** 句段操作失败的统一提示：写入列表上方的提示条（错误文案来自 api() 统一契约；
+   *  原生 alert 阻塞线程且与应用样式不符）。此前五个 mutation 只有 onSuccess——
+   *  删除/插入/重译失败界面毫无反馈，用户误以为成功 */
+  const opAlert = (label: string) => (err: Error) => setOpError(`${label}失败：${err.message}`);
 
   /** 单句重译 */
   const retranslate = useMutation({
@@ -178,69 +218,108 @@ export function BilingualTab({
           <span className="material-symbols-outlined text-sm">{follow ? 'lock' : 'lock_open'}</span>
           跟播
         </button>
-        {/* 导入字幕（警示文案单源 useMaterialActions；有任务时置灰——接口无并发闸） */}
-        <label
-          className={`flex cursor-pointer items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high ${
-            actions.busy ? 'pointer-events-none opacity-40' : ''
-          }`}
-          aria-disabled={actions.busy}
+        {/* 导入字幕：先弹共享确认弹窗，确认后再选文件（警示文案单源 useMaterialActions；
+            有任务时置灰——接口无并发闸） */}
+        <button
+          type="button"
+          disabled={actions.busy}
+          onClick={() => setAsk('import')}
+          className={SECONDARY_BTN_SM}
         >
-          <span className="material-symbols-outlined text-sm">upload</span>
+          <span aria-hidden className="material-symbols-outlined text-sm">upload</span>
           导入字幕
-          <input
-            type="file"
-            accept=".srt,.vtt,text/plain"
-            className="hidden"
-            tabIndex={-1}
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              e.target.value = '';
-              if (!f) return;
-              if (!confirm(`${IMPORT_SUBTITLES_WARNING}，确定？`)) return;
-              try {
-                await actions.importSubtitles(f);
-              } catch (err) {
-                alert(err instanceof Error ? err.message : '导入失败');
-              }
-            }}
-          />
-        </label>
-        {/* 导出字幕：srt 双语（地址单源 subtitleExportUrl；下拉细分 M2） */}
+        </button>
+        {/* 导出字幕：srt / vtt 双语下载（地址单源 subtitleExportUrl） */}
         <a
           href={subtitleExportUrl(material.id, 'srt', 'bilingual')}
-          className="flex items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
+          className={SECONDARY_BTN_SM}
         >
-          <span className="material-symbols-outlined text-sm">download</span>
+          <span aria-hidden className="material-symbols-outlined text-sm">download</span>
           导出 SRT
         </a>
         <a
           href={subtitleExportUrl(material.id, 'vtt', 'bilingual')}
-          className="flex items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
+          className={SECONDARY_BTN_SM}
         >
+          <span aria-hidden className="material-symbols-outlined text-sm">download</span>
           导出 VTT
         </a>
-        {/* 卷级重译 / 重 STT（有任务时置灰，防重复建任务） */}
+        {/* 卷级重译 / 重 STT：先弹共享确认弹窗（破坏性：清译文 / 丢时间戳），有任务时置灰 */}
         <button
-          onClick={() => actions.startRetranslate()}
+          onClick={() => setAsk('retranslate')}
           disabled={actions.busy}
-          className="flex items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40"
+          className={SECONDARY_BTN_SM}
         >
-          <span className="material-symbols-outlined text-sm">translate</span>
+          <span aria-hidden className="material-symbols-outlined text-sm">translate</span>
           整卷重译
         </button>
         <button
-          onClick={() => {
-            if (confirm(`${RESTT_WARNING}，确定？`)) {
-              actions.startRestt();
-            }
-          }}
+          onClick={() => setAsk('restt')}
           disabled={actions.busy}
-          className="flex items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40"
+          className={SECONDARY_BTN_SM}
         >
-          <span className="material-symbols-outlined text-sm">graphic_eq</span>
+          <span aria-hidden className="material-symbols-outlined text-sm">graphic_eq</span>
           重新 STT
         </button>
+        {/* 隐藏文件输入：确认弹窗「确认导入」时程序触发选择器，选中即提交（失败就地提示） */}
+        <input
+          ref={importRef}
+          type="file"
+          accept=".srt,.vtt,text/plain"
+          className="hidden"
+          tabIndex={-1}
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (!f) return;
+            setOpError(null);
+            try {
+              await actions.importSubtitles(f);
+            } catch (err) {
+              setOpError(err instanceof Error ? err.message : '导入失败');
+            }
+          }}
+        />
       </div>
+
+      {/* 句段操作 / 字幕导入失败提示条（就地可见、可关闭；替代原生 alert） */}
+      {opError && (
+        <div
+          role="alert"
+          className="mb-3 flex items-start gap-2 rounded-sm border border-destructive/40 bg-destructive/5 p-3 text-body-sm text-destructive"
+        >
+          {/* 失败原因 */}
+          <span className="min-w-0 flex-1">{opError}</span>
+          {/* 关闭钮：收起提示条 */}
+          <button
+            type="button"
+            aria-label="关闭提示"
+            onClick={() => setOpError(null)}
+            className="shrink-0 transition-colors hover:text-on-surface"
+          >
+            <span aria-hidden className="material-symbols-outlined text-base">close</span>
+          </button>
+        </div>
+      )}
+
+      {/* 卷级操作确认弹窗（导入字幕 / 重新 STT / 整卷重译；文案见 ASK_META）：
+          确认即关——导入在确认手势内触发文件选择器，另两项直接建任务 */}
+      <ConfirmDialog
+        open={ask !== null}
+        title={ask ? ASK_META[ask].title : ''}
+        icon={ask ? ASK_META[ask].icon : 'help'}
+        destructive={ask ? ASK_META[ask].destructive : false}
+        confirmLabel={ask ? ASK_META[ask].confirmLabel : '确认'}
+        onConfirm={() => {
+          const key = ask;
+          setAsk(null);
+          if (key === 'import') importRef.current?.click();
+          else if (key === 'restt') actions.startRestt();
+          else if (key === 'retranslate') actions.startRetranslate();
+        }}
+        onClose={() => setAsk(null)}
+        body={ask ? ASK_META[ask].body : ''}
+      />
 
       {/* 活跃任务进度条（仅桌面：移动端由页面层粘滞块底缘的进度线承担） */}
       {actions.runningJob && (
@@ -251,7 +330,7 @@ export function BilingualTab({
       )}
 
       {/* 句列表：独立滚动容器（跟播只滚此区不动页面；overscroll-contain 防滚到头
-          链式带动整页；细滚动条贴合纸墨风——Firefox thin / WebKit 窄轨圆角） */}
+          链式带动整页；细滚动条贴合冷灰面板——Firefox thin / WebKit 窄轨圆角） */}
       <div
         ref={listRef}
         className="flex max-h-[65dvh] flex-col gap-1.5 overflow-y-auto overscroll-contain pb-2 [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-outline/40"
@@ -308,6 +387,8 @@ function CueRow({
   const [end, setEnd] = useState(cue.endMs);
   const [dirty, setDirty] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  /* 删除行内确认条开关（编辑弹窗内不叠确认弹窗） */
+  const [askDelete, setAskDelete] = useState(false);
   /* 编辑弹窗卡引用：打开时聚焦、Tab 焦点圈定 */
   const cardRef = useRef<HTMLDivElement>(null);
   /* 关闭回调 ref：父组件每次渲染都会换新箭头函数，挂进 effect 依赖会在
@@ -325,6 +406,7 @@ function CueRow({
       setEnd(cue.endMs);
       setDirty(false);
       setSaveError(null);
+      setAskDelete(false);
     }
   }, [editing, cue]);
 
@@ -438,7 +520,7 @@ function CueRow({
                 placeholder="中文译文（空=未翻译）"
               />
               {/* 时间控制：±100ms 步进 + 单次试听 */}
-              <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+              <div className="mb-2 flex flex-wrap items-center gap-2 text-label-md">
                 <TimeStepper label="入点" value={start} onChange={(v) => { setStart(v); setDirty(true); }} />
                 <TimeStepper label="出点" value={end} onChange={(v) => { setEnd(v); setDirty(true); }} />
                 <button
@@ -458,7 +540,7 @@ function CueRow({
               {/* 保存失败就地提示（不退出编辑态） */}
               {saveError && <p className="mb-2 text-body-sm text-destructive">{saveError}</p>}
               {/* 操作排 */}
-              <div className="flex flex-wrap gap-2 text-xs">
+              <div className="flex flex-wrap gap-2 text-label-md">
                 <button
                   className="rounded-sm bg-shell-seal px-3 py-1.5 text-on-shell-seal shadow-sm transition-colors hover:bg-primary disabled:opacity-40"
                   onClick={() => void save()}
@@ -478,15 +560,24 @@ function CueRow({
                 <button className="rounded-sm bg-surface-container px-3 py-1.5 text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40" onClick={onInsert}>
                   下方插入
                 </button>
+                {/* 删除：点按展开下方行内确认条（弹窗内不叠确认弹窗） */}
                 <button
-                  className="rounded-sm border border-destructive/40 px-3 py-1.5 text-destructive transition-colors hover:bg-destructive/10"
-                  onClick={() => {
-                    if (confirm('删除该句段？')) onDelete();
-                  }}
+                  className="rounded-sm border border-destructive/40 px-3 py-1.5 text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-40"
+                  onClick={() => setAskDelete(true)}
+                  disabled={askDelete}
                 >
                   删除
                 </button>
               </div>
+              {/* 删除确认条（行内）：取消收起；确认后执行删除（失败经列表上方提示条展示） */}
+              {askDelete && (
+                <InlineConfirm
+                  message="删除该句段？不可恢复。"
+                  confirmLabel="确认删除"
+                  onConfirm={onDelete}
+                  onCancel={() => setAskDelete(false)}
+                />
+              )}
             </div>
           </div>,
           document.body

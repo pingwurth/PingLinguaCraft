@@ -4,7 +4,8 @@
  * Markdown 安全渲染组件（笔记/ AI 解析展示共用）
  *
  * marked 解析 + DOMPurify 消毒（AI 产出的 HTML 一律不可信）；
- * 纸墨风排版：标题衬线、引用块朱砂左边线。
+ * 排版走 globals.css 的 `.md-view`（冷灰压印引用块、衬线标题、列表圆点、代码块），
+ * 文字为浓墨 body-sm 字阶（与首页体系一致）。
  */
 
 import { useEffect, useMemo, useState } from 'react';
@@ -35,12 +36,13 @@ export function MarkdownView({ source, className }: { source: string | null; cla
   }, [mounted, source]);
 
   if (!html) {
-    return <p className="text-sm text-muted-foreground">（暂无内容）</p>;
+    /* 空内容占位（次级文本） */
+    return <p className="text-body-sm text-on-surface-variant">（暂无内容）</p>;
   }
   return (
-    // 消毒后的 HTML 直插；排版走 .md-view 样式
+    /* 渲染容器：消毒后的 HTML 直插，排版由 .md-view 承担 */
     <div
-      className={`md-view text-sm leading-relaxed ${className ?? ''}`}
+      className={`md-view text-body-sm leading-relaxed text-on-surface ${className ?? ''}`}
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );
