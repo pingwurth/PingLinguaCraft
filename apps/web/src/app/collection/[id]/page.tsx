@@ -172,6 +172,9 @@ export default function CollectionDetailPage({ params }: { params: Promise<{ id:
 
   /** 材料列表：装载 / 失败 / 空卷 / 行卡（早返回，不嵌套三元） */
   const renderList = () => {
+    /* 卷详情已失败（卷不存在 / 装载出错）：不出材料列表——列表接口对不存在的卷回
+       200 空集，落到「此卷尚空」会和上方的失败提示同屏，自相矛盾 */
+    if (detail.isError) return null;
     if (list.isLoading) return (
       <p className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</p>
     );

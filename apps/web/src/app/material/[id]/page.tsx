@@ -206,8 +206,8 @@ export default function MaterialPage({
   }
   if (detail.isError || !detail.data) {
     return (
-      <div className="w-full bg-surface px-5 py-6 md:px-10 md:py-10">
-        <p className="py-16 text-center text-body-sm text-destructive">材料不存在</p>
+      <div className="w-full bg-surface px-5 py-6 md:px-10 md:py-10 md:pb-16">
+        <p role="alert" className="py-16 text-center text-body-sm text-destructive">材料不存在</p>
       </div>
     );
   }

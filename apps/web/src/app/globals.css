@@ -319,13 +319,27 @@
   }
 }
 
-/* 朱砂主按钮的按压态（印泥按压后的深朱，--primary-hover token 的设计本意）。
+/* 深朱实底按钮的按压态（印泥按压后更深一档）。
  * 必须放在所有 @layer 之外（未分层样式在级联中胜过任何分层样式）：Tailwind v4
- * 把 .bg-primary 生成在 utilities 分层，先前本规则放在 @layer base 里——
+ * 把 .bg-* 生成在 utilities 分层，先前本规则放在 @layer base 里——
  * 无论选择器特异性多高，分层顺序永远让 utilities 的 background-color 获胜，
- * 按压色从未真正渲染过 */
+ * 按压色从未真正渲染过。
+ * - .bg-primary：shadcn 预留的旧朱砂，按压色取 --primary-hover（该 token 的设计本意）
+ * - .bg-shell-seal：业务界面主操作实底（含链接形态 <a>）——它比 --primary 更深，
+ *   --primary-hover 压不住它，这里按印泥色压深一档 */
 button.bg-primary:not(:disabled):active {
   background-color: var(--primary-hover);
+}
+:is(button, a).bg-shell-seal:active {
+  background-color: color-mix(in srgb, var(--shell-seal) 86%, black);
+}
+
+/* 链接形态的按钮（<a> 套按钮类串，如首页「导入新材料到此集」）拿不到上面
+ * button:not(:disabled):active 的统一按压反馈，这里补上同款轻缩放 + 减淡 */
+a.bg-shell-seal:active,
+a.bg-surface-container:active {
+  transform: scale(0.97);
+  opacity: 0.85;
 }
 
 /* ---------------------------------------------------------------------------
