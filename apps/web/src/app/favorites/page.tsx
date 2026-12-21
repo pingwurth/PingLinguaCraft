@@ -85,6 +85,102 @@ export default function FavoritesPage() {
   const cats = list.data?.categories ?? [];
   const favs = list.data?.favorites ?? [];
 
+  /** 收藏列表：装载 / 失败 / 空 / 列表（早返回，不嵌套三元） */
+  const renderList = () => {
+    if (list.isLoading) return (
+      /* 装载中 */
+      <p className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</p>
+    );
+    if (list.isError) return (
+      /* 装载失败（失败 ≠ 尚无藏句） */
+      <p className="py-16 text-center text-body-sm text-destructive">
+        句藏装载失败：{list.error.message}
+      </p>
+    );
+    if (favs.length === 0) return (
+      /* 空态：首页空态惯用语 */
+      <section className="flex flex-col items-center justify-center rounded-[8px] border border-dashed border-outline-variant/60 bg-surface-container-lowest/50 px-6 py-16 text-center">
+        {/* 空态图标 */}
+        <span aria-hidden className="material-symbols-outlined mb-3 text-4xl text-outline">
+          bookmarks
+        </span>
+        {/* 空态标题 */}
+        <p className="font-serif text-lg text-on-surface">尚无藏句</p>
+        {/* 空态引导 */}
+        <p className="mt-1 max-w-sm text-body-sm text-on-surface-variant">
+          在播放页的「当前句」里点「AI 解析并收藏」
+        </p>
+      </section>
+    );
+    return (
+      <div className="flex flex-col gap-3">
+        {favs.map((f) => (
+          /* 单条收藏卡（白卡） */
+          <article key={f.id} className="rounded-[8px] bg-surface-container-lowest p-4 shadow-sm md:p-5">
+            {/* 出处链接 chip（可跳播放页；无材料时不渲染） */}
+            <SourceLink materialId={f.materialId} title={f.materialTitle} />
+            {/* 原句（衬线） */}
+            <p className="font-serif text-headline-sm leading-snug text-on-surface">{f.textEn}</p>
+            {/* 译文 */}
+            {f.textZh && <p className="mt-1 text-body-sm text-on-surface-variant">{f.textZh}</p>}
+            {/* 元信息排：分类下拉 + 解析键 + 展开键 */}
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {/* 分类下拉（选中即存） */}
+              <select
+                value={f.categoryId ?? ''}
+                aria-label="收藏分类"
+                onChange={(e) =>
+                  changeCat.mutate({ id: f.id, categoryId: e.target.value ? Number(e.target.value) : null })
+                }
+                className={`${INPUT_CLS} px-2 py-1 text-base md:text-body-sm`}
+              >
+                <option value="">未分类</option>
+                {cats.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              {/* 生成 / 重新解析（解析进行中禁用示忙） */}
+              <button
+                type="button"
+                disabled={f.aiAnalysisStatus === 'pending'}
+                onClick={() => reanalyze.mutate(f.id)}
+                className={SECONDARY_BTN_SM}
+              >
+                <span aria-hidden className="material-symbols-outlined text-sm">
+                  {f.aiAnalysisStatus === 'pending' ? 'hourglass_top' : 'auto_awesome'}
+                </span>
+                {analyzeLabel(f.aiAnalysisStatus)}
+              </button>
+              {/* 展开 / 收起解析（有解析内容即可展开；重新解析进行中 / 失败后上一次的
+                  解析内容仍在，展开钮照常保留——不能让已有内容打不开或面板关不掉） */}
+              {(f.aiAnalysisStatus === 'ready' || !!f.aiAnalysisMd || expanded === f.id) && (
+                <button
+                  type="button"
+                  aria-expanded={expanded === f.id}
+                  onClick={() => setExpanded(expanded === f.id ? null : f.id)}
+                  className={SECONDARY_BTN_SM}
+                >
+                  <span aria-hidden className="material-symbols-outlined text-sm">
+                    {expanded === f.id ? 'expand_less' : 'expand_more'}
+                  </span>
+                  {expanded === f.id ? '收起解析' : '展开解析'}
+                </button>
+              )}
+            </div>
+            {/* AI 解析内容（浅卡面板） */}
+            {expanded === f.id && (
+              <div className="mt-3 rounded-sm bg-surface-container-low p-3">
+                <MarkdownView source={f.aiAnalysisMd} />
+              </div>
+            )}
+          </article>
+        ))}
+      </div>
+    );
+  };
+
   return (
     /* 页面容器：与首页同款冷灰页底；内容窄列 */
     <div className="w-full bg-surface px-5 py-6 md:px-10 md:py-10 md:pb-16">
@@ -169,95 +265,7 @@ export default function FavoritesPage() {
         </div>
 
         {/* 收藏列表（三态分离：装载 / 失败 / 空 / 列表） */}
-        {list.isLoading ? (
-          /* 装载中 */
-          <p className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</p>
-        ) : list.isError ? (
-          /* 装载失败（失败 ≠ 尚无藏句） */
-          <p className="py-16 text-center text-body-sm text-destructive">
-            句藏装载失败：{list.error.message}
-          </p>
-        ) : favs.length === 0 ? (
-          /* 空态：首页空态惯用语 */
-          <section className="flex flex-col items-center justify-center rounded-[8px] border border-dashed border-outline-variant/60 bg-surface-container-lowest/50 px-6 py-16 text-center">
-            {/* 空态图标 */}
-            <span aria-hidden className="material-symbols-outlined mb-3 text-4xl text-outline">
-              bookmarks
-            </span>
-            {/* 空态标题 */}
-            <p className="font-serif text-lg text-on-surface">尚无藏句</p>
-            {/* 空态引导 */}
-            <p className="mt-1 max-w-sm text-body-sm text-on-surface-variant">
-              在播放页的「当前句」里点「AI 解析并收藏」
-            </p>
-          </section>
-        ) : (
-          <div className="flex flex-col gap-3">
-            {favs.map((f) => (
-              /* 单条收藏卡（白卡） */
-              <article key={f.id} className="rounded-[8px] bg-surface-container-lowest p-4 shadow-sm md:p-5">
-                {/* 出处链接 chip（可跳播放页；无材料时不渲染） */}
-                <SourceLink materialId={f.materialId} title={f.materialTitle} />
-                {/* 原句（衬线） */}
-                <p className="font-serif text-headline-sm leading-snug text-on-surface">{f.textEn}</p>
-                {/* 译文 */}
-                {f.textZh && <p className="mt-1 text-body-sm text-on-surface-variant">{f.textZh}</p>}
-                {/* 元信息排：分类下拉 + 解析键 + 展开键 */}
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  {/* 分类下拉（选中即存） */}
-                  <select
-                    value={f.categoryId ?? ''}
-                    aria-label="收藏分类"
-                    onChange={(e) =>
-                      changeCat.mutate({ id: f.id, categoryId: e.target.value ? Number(e.target.value) : null })
-                    }
-                    className={`${INPUT_CLS} px-2 py-1 text-base md:text-body-sm`}
-                  >
-                    <option value="">未分类</option>
-                    {cats.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                  {/* 生成 / 重新解析（解析进行中禁用示忙） */}
-                  <button
-                    type="button"
-                    disabled={f.aiAnalysisStatus === 'pending'}
-                    onClick={() => reanalyze.mutate(f.id)}
-                    className={SECONDARY_BTN_SM}
-                  >
-                    <span aria-hidden className="material-symbols-outlined text-sm">
-                      {f.aiAnalysisStatus === 'pending' ? 'hourglass_top' : 'auto_awesome'}
-                    </span>
-                    {analyzeLabel(f.aiAnalysisStatus)}
-                  </button>
-                  {/* 展开 / 收起解析（已有解析时出现；已展开的卡在重新解析进行中 / 失败后
-                      仍保留收起钮——旧解析内容还在，不能让面板关不掉） */}
-                  {(f.aiAnalysisStatus === 'ready' || expanded === f.id) && (
-                    <button
-                      type="button"
-                      aria-expanded={expanded === f.id}
-                      onClick={() => setExpanded(expanded === f.id ? null : f.id)}
-                      className={SECONDARY_BTN_SM}
-                    >
-                      <span aria-hidden className="material-symbols-outlined text-sm">
-                        {expanded === f.id ? 'expand_less' : 'expand_more'}
-                      </span>
-                      {expanded === f.id ? '收起解析' : '展开解析'}
-                    </button>
-                  )}
-                </div>
-                {/* AI 解析内容（浅卡面板） */}
-                {expanded === f.id && (
-                  <div className="mt-3 rounded-sm bg-surface-container-low p-3">
-                    <MarkdownView source={f.aiAnalysisMd} />
-                  </div>
-                )}
-              </article>
-            ))}
-          </div>
-        )}
+        {renderList()}
       </div>
     </div>
   );

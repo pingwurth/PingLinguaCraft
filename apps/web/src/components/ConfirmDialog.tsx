@@ -194,8 +194,9 @@ export function ConfirmDialog({
             type="button"
             onClick={onConfirm}
             disabled={pending}
-            className={`flex items-center gap-1.5 rounded-sm px-4 py-2 text-title-sm text-on-shell-seal transition-colors hover:bg-primary-hover disabled:opacity-50 ${
-              destructive ? 'bg-destructive' : 'bg-shell-seal'
+            /* 危险操作悬停变深（primary-hover），中性确认悬停变亮（primary）——与全站两类实底钮同口径 */
+            className={`flex items-center gap-1.5 rounded-sm px-4 py-2 text-title-sm text-on-shell-seal transition-colors disabled:opacity-50 ${
+              destructive ? 'bg-destructive hover:bg-primary-hover' : 'bg-shell-seal hover:bg-primary'
             }`}
           >
             {/* 删除中换沙漏示忙（防误以为没点上重复点，与卷卡删除钮同一隐喻） */}

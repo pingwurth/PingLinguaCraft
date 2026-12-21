@@ -11,8 +11,10 @@
  *   入口是精读页顶栏 ⋮ 的「更多」抽屉），动作与口径单源 useMaterialActions，
  *   跟播开关状态在页面层（props 下发，切页签不丢）
  * - 确认与失败提示：导入字幕 / 重新 STT / 整卷重译走共享确认弹窗（ConfirmDialog，
- *   警示文案与移动端抽屉单源）；句段操作与字幕导入失败在列表上方提示条就地展示；
- *   编辑弹窗内的删除用行内确认条（InlineConfirm）——确认弹窗不叠在模态上
+ *   警示文案与移动端抽屉单源）；字幕导入失败在句列表上方提示条就地展示；句段操作
+ *   （重译 / 重 STT / 插入 / 删除）失败按句段透传进编辑弹窗就地展示——弹窗是盖住整页
+ *   的遮罩，页面流里的提示会被压在下面看不见；弹窗内的删除用行内确认条（InlineConfirm）
+ *   ——确认弹窗不叠在模态上
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -348,7 +350,10 @@ export function BilingualTab({
             cue={cue}
             active={cue.index === activeCueIndex}
             editing={editingId === cue.id}
-            onEdit={() => setEditingId(editingId === cue.id ? null : cue.id)}
+            onEdit={() => {
+              clearCueError();
+              setEditingId(editingId === cue.id ? null : cue.id);
+            }}
             onDone={refresh}
             onRetranslate={(d) => {
               clearCueError();
@@ -358,7 +363,11 @@ export function BilingualTab({
               clearCueError();
               resttCue.mutate(cue.id);
             }}
-            onDelete={() => removeCue.mutate(cue.id)}
+            onDelete={() => {
+              clearCueError();
+              removeCue.mutate(cue.id);
+            }}
+            deleting={removeCue.isPending && removeCue.variables === cue.id}
             onInsert={() => {
               clearCueError();
               insertCue.mutate({ afterIndex: cue.index, cueId: cue.id });
@@ -387,6 +396,7 @@ function CueRow({
   onInsert,
   busy,
   opError,
+  deleting,
 }: {
   cue: CueDTO;
   active: boolean;
@@ -400,6 +410,8 @@ function CueRow({
   busy: boolean;
   /** 弹窗内句段操作（重译 / 重 STT / 插入 / 删除）的失败原因（null = 无） */
   opError: string | null;
+  /** 删除请求进行中（确认钮与删除钮禁用，防行内确认条上连点重复发 DELETE） */
+  deleting: boolean;
 }) {
   const [en, setEn] = useState(cue.textEn);
   const [zh, setZh] = useState(cue.textZh ?? '');
@@ -557,9 +569,13 @@ function CueRow({
                   试听
                 </button>
               </div>
-              {/* 失败就地提示：句段操作失败优先，其次保存失败（都不退出编辑态） */}
-              {(opError || saveError) && (
-                <p role="alert" className="mb-2 text-body-sm text-destructive">{opError ?? saveError}</p>
+              {/* 失败就地提示（各自独立成行、互不遮蔽，都不退出编辑态）：句段操作失败 */}
+              {opError && (
+                <p role="alert" className="mb-2 text-body-sm text-destructive">{opError}</p>
+              )}
+              {/* 失败就地提示：保存失败 */}
+              {saveError && (
+                <p role="alert" className="mb-2 text-body-sm text-destructive">{saveError}</p>
               )}
               {/* 操作排 */}
               <div className="flex flex-wrap gap-2 text-label-md">
@@ -586,7 +602,7 @@ function CueRow({
                 <button
                   className="rounded-sm border border-destructive/40 px-3 py-1.5 text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-40"
                   onClick={() => setAskDelete(true)}
-                  disabled={askDelete}
+                  disabled={askDelete || deleting}
                 >
                   删除
                 </button>
@@ -598,6 +614,7 @@ function CueRow({
                   confirmLabel="确认删除"
                   onConfirm={onDelete}
                   onCancel={() => setAskDelete(false)}
+                  disabled={deleting}
                 />
               )}
             </div>

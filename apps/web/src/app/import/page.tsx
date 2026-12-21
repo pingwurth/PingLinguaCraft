@@ -21,7 +21,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Collection, type JobDTO, type ProviderDTO } from '@/lib/api';
 import { FOCUSABLE_SELECTOR } from '@/lib/focus';
 import { progressTone } from '@/lib/format';
-import { INPUT_CLS } from '@/lib/ui-classes';
+import { INPUT_CLS, OUTLINE_SEAL_BTN_SM } from '@/lib/ui-classes';
 
 /** 导入路径 tab */
 type ImportKind = 'file' | 'link' | 'text';
@@ -697,7 +697,7 @@ function FlowGuide({ onClose, onGo }: { onClose: () => void; onGo: (kind: Import
                 <p className="text-body-sm leading-relaxed text-on-surface-variant">{s.hint}</p>
                 <button
                   onClick={() => onGo(s.tab)}
-                  className="shrink-0 rounded-sm border border-shell-seal/40 px-2.5 py-1 text-label-md text-shell-seal transition-colors hover:bg-shell-seal hover:text-on-shell-seal"
+                  className={`${OUTLINE_SEAL_BTN_SM} shrink-0`}
                 >
                   去「{TAB_META[s.tab].label}」
                 </button>

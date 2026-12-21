@@ -131,6 +131,75 @@ export default function ChallengePage({ params }: { params: Promise<{ id: string
   }
 
   /* —— 面板 —— */
+  /** 闯关主体：装载 / 失败 / 未解锁 / 六玩法面板（早返回，不嵌套三元） */
+  const renderBody = () => {
+    if (state.isLoading) return (
+      /* 状态装载中 */
+      <p className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</p>
+    );
+    if (state.isError) return (
+      /* 状态装载失败（失败 ≠ 未解锁——落解锁门会把已解锁材料误报为未解锁） */
+      <p className="py-16 text-center text-body-sm text-destructive">
+        闯关状态装载失败：{state.error.message}
+      </p>
+    );
+    if (!state.data?.unlocked) return (
+      /* 未解锁：首页空态惯用语（提示听过一遍，需求 17 的门） */
+      <section className="flex flex-col items-center justify-center rounded-[8px] border border-dashed border-outline-variant/60 bg-surface-container-lowest/50 px-6 py-16 text-center">
+        {/* 未解锁图标 */}
+        <span aria-hidden className="material-symbols-outlined mb-3 text-4xl text-outline">lock</span>
+        {/* 标题 */}
+        <p className="font-serif text-lg text-on-surface">尚未解锁</p>
+        {/* 解锁条件说明 */}
+        <p className="mt-1 max-w-sm text-body-sm text-on-surface-variant">
+          完整听过一遍本材料（播放页正常播放即可，逐句自动记位）后解锁六玩法闯关。
+        </p>
+        {/* 去精听：主按钮 */}
+        <Link
+          href={`/material/${materialId}`}
+          className="mt-4 flex items-center gap-1.5 rounded-sm bg-shell-seal px-4 py-2 text-title-sm text-on-shell-seal transition-colors hover:bg-primary"
+        >
+          <span aria-hidden className="material-symbols-outlined text-lg">headphones</span>
+          去精听
+        </Link>
+      </section>
+    );
+    return (
+      /* 六玩法卡片（白卡瓦片） */
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {MODES.map((m, i) => (
+          /* 单个玩法卡：整卡可点进入玩法 */
+          <button
+            key={m.key}
+            type="button"
+            onClick={() => setActiveMode(m.key)}
+            className="flex flex-col rounded-[8px] bg-surface-container-lowest p-5 text-left shadow-sm transition-shadow hover:shadow-md"
+          >
+            {/* 头行：关序 + 玩法图标 + 最佳成绩角标 */}
+            <div className="mb-2 flex items-center gap-2">
+              {/* 关序 */}
+              <span className="font-serif text-body-sm text-outline">第{ORDINALS[i]}关</span>
+              {/* 玩法图标 */}
+              <span aria-hidden className="material-symbols-outlined text-[26px] text-shell-seal">
+                {m.icon}
+              </span>
+              {/* 最好成绩角标（竹青 = 已通关成绩） */}
+              {state.data!.scores[m.key] != null && (
+                <span className="ml-auto rounded-sm bg-shell-bamboo/10 px-2 py-0.5 text-label-sm text-shell-bamboo">
+                  最佳 {state.data!.scores[m.key]}
+                </span>
+              )}
+            </div>
+            {/* 玩法名 */}
+            <p className="font-serif text-headline-sm leading-snug text-on-surface">{m.label}</p>
+            {/* 玩法描述 */}
+            <p className="mt-1 text-body-sm text-on-surface-variant">{m.desc}</p>
+          </button>
+        ))}
+      </div>
+    );
+  };
+
   return (
     /* 面板容器（限宽列） */
     <div className={PAGE_CLS}>
@@ -160,68 +229,7 @@ export default function ChallengePage({ params }: { params: Promise<{ id: string
           <p className="text-label-sm text-outline">六关连渡，方得始终</p>
         </header>
 
-        {state.isLoading ? (
-          /* 状态装载中 */
-          <p className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</p>
-        ) : state.isError ? (
-          /* 状态装载失败（失败 ≠ 未解锁——落解锁门会把已解锁材料误报为未解锁） */
-          <p className="py-16 text-center text-body-sm text-destructive">
-            闯关状态装载失败：{state.error.message}
-          </p>
-        ) : !state.data?.unlocked ? (
-          /* 未解锁：首页空态惯用语（提示听过一遍，需求 17 的门） */
-          <section className="flex flex-col items-center justify-center rounded-[8px] border border-dashed border-outline-variant/60 bg-surface-container-lowest/50 px-6 py-16 text-center">
-            {/* 未解锁图标 */}
-            <span aria-hidden className="material-symbols-outlined mb-3 text-4xl text-outline">lock</span>
-            {/* 标题 */}
-            <p className="font-serif text-lg text-on-surface">尚未解锁</p>
-            {/* 解锁条件说明 */}
-            <p className="mt-1 max-w-sm text-body-sm text-on-surface-variant">
-              完整听过一遍本材料（播放页正常播放即可，逐句自动记位）后解锁六玩法闯关。
-            </p>
-            {/* 去精听：主按钮 */}
-            <Link
-              href={`/material/${materialId}`}
-              className="mt-4 flex items-center gap-1.5 rounded-sm bg-shell-seal px-4 py-2 text-title-sm text-on-shell-seal transition-colors hover:bg-primary"
-            >
-              <span aria-hidden className="material-symbols-outlined text-lg">headphones</span>
-              去精听
-            </Link>
-          </section>
-        ) : (
-          /* 六玩法卡片（白卡瓦片） */
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {MODES.map((m, i) => (
-              /* 单个玩法卡：整卡可点进入玩法 */
-              <button
-                key={m.key}
-                type="button"
-                onClick={() => setActiveMode(m.key)}
-                className="flex flex-col rounded-[8px] bg-surface-container-lowest p-5 text-left shadow-sm transition-shadow hover:shadow-md"
-              >
-                {/* 头行：关序 + 玩法图标 + 最佳成绩角标 */}
-                <div className="mb-2 flex items-center gap-2">
-                  {/* 关序 */}
-                  <span className="font-serif text-body-sm text-outline">第{ORDINALS[i]}关</span>
-                  {/* 玩法图标 */}
-                  <span aria-hidden className="material-symbols-outlined text-[26px] text-shell-seal">
-                    {m.icon}
-                  </span>
-                  {/* 最好成绩角标（竹青 = 已通关成绩） */}
-                  {state.data!.scores[m.key] != null && (
-                    <span className="ml-auto rounded-sm bg-shell-bamboo/10 px-2 py-0.5 text-label-sm text-shell-bamboo">
-                      最佳 {state.data!.scores[m.key]}
-                    </span>
-                  )}
-                </div>
-                {/* 玩法名 */}
-                <p className="font-serif text-headline-sm leading-snug text-on-surface">{m.label}</p>
-                {/* 玩法描述 */}
-                <p className="mt-1 text-body-sm text-on-surface-variant">{m.desc}</p>
-              </button>
-            ))}
-          </div>
-        )}
+        {renderBody()}
       </div>
     </div>
   );

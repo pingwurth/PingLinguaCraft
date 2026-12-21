@@ -243,7 +243,7 @@ function AssistantDrawer() {
     <div className="fixed inset-0 z-50" onClick={() => setOpen(false)}>
       {/* 抽屉主体：移动底部 / 桌面右侧 */}
       <div
-        className={`absolute flex flex-col bg-surface shadow-panel ${
+        className={`absolute flex flex-col bg-surface-container-lowest shadow-panel ${
           'inset-x-0 bottom-0 h-[90dvh] rounded-t-[8px]' /* 需求 15：移动 90% 屏高 */
         } max-md:pb-safe md:inset-y-0 md:right-0 md:left-auto md:h-dvh md:w-px`}
         style={isDesktop ? { width: drawerWidth } : undefined}
@@ -291,7 +291,7 @@ function AssistantDrawer() {
 
         {/* 会话列表（下拉面板） */}
         {showThreads && (
-          <div className="max-h-48 overflow-y-auto border-b border-surface-container-high bg-surface-container-lowest">
+          <div className="max-h-48 overflow-y-auto border-b border-surface-container-high bg-surface-container-low">
             {(threads.data?.threads ?? []).length === 0 ? (
               /* 空态：尚无会话 */
               <p className="p-4 text-center text-body-sm text-on-surface-variant">还没有会话</p>
@@ -300,7 +300,7 @@ function AssistantDrawer() {
                 /* 单条会话行：点标题切换；行尾删除 */
                 <div
                   key={t.id}
-                  className="flex items-center gap-2 px-3 py-2 transition-colors hover:bg-surface-container-low"
+                  className="flex items-center gap-2 px-3 py-2 transition-colors hover:bg-surface-container"
                 >
                   {/* 会话切换钮（当前会话染深朱） */}
                   <button

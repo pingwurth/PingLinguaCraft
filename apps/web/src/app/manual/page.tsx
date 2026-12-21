@@ -712,7 +712,7 @@ function SpellDrillCard({
           <button
             type="button"
             onClick={() => speak(target)}
-            className="flex items-center gap-1 rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
+            className={SECONDARY_BTN_SM}
           >
             <span aria-hidden className="material-symbols-outlined text-sm">volume_up</span>
             听音

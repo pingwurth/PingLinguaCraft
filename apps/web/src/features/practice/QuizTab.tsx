@@ -13,7 +13,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { api } from '@/lib/api';
 import { quizTypeLabel } from '@/lib/quiz';
-import { INPUT_CLS, PRIMARY_BTN_SM } from '@/lib/ui-classes';
+import { INPUT_CLS, PRIMARY_BTN_SM, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 
 /**
  * 选择题选项钮着色（交卷判对 → 误选 → 已选 → 默认；早返回拍平多态，
@@ -221,11 +221,16 @@ export function QuizTab({ materialId }: { materialId: number }) {
             if (!generating) setAskRegen(true);
           }}
           disabled={generating}
-          className="ml-auto shrink-0 whitespace-nowrap rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40"
+          className={`${SECONDARY_BTN_SM} ml-auto shrink-0 whitespace-nowrap`}
         >
           {generating ? '出题中…' : '重新出题'}
         </button>
-        <button onClick={() => setShowWrong((v) => !v)} className="shrink-0 whitespace-nowrap rounded-sm bg-surface-container px-2.5 py-1 text-label-md text-on-surface transition-colors hover:bg-surface-container-high">
+        <button
+          type="button"
+          onClick={() => setShowWrong((v) => !v)}
+          aria-expanded={showWrong}
+          className={`${SECONDARY_BTN_SM} shrink-0 whitespace-nowrap`}
+        >
           错题 {quizQuery.data.wrongCount}
         </button>
       </header>

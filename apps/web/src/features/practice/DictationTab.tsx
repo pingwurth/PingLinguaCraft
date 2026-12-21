@@ -13,7 +13,7 @@ import { extractWords, seededShuffle, diffSentence, type SentenceDiff, type Word
 import { usePlayer } from '@/features/player/store';
 import { playSentenceOnce } from './playUtils';
 import type { CueDTO } from '@/lib/api';
-import { INPUT_CLS } from '@/lib/ui-classes';
+import { INPUT_CLS, OUTLINE_SEAL_BTN_SM } from '@/lib/ui-classes';
 
 /** 听写模式 */
 type DictationMode = 'assembly' | 'full';
@@ -130,7 +130,7 @@ export function DictationTab({ cues }: { cues: CueDTO[] }) {
         </span>
         <button
           onClick={() => goto(activeCueIndex)}
-          className="rounded-sm border border-shell-seal/40 px-2.5 py-1 text-label-md text-shell-seal transition-colors hover:bg-shell-seal hover:text-on-shell-seal"
+          className={OUTLINE_SEAL_BTN_SM}
           title="跳到播放位置"
         >
           回到播放句

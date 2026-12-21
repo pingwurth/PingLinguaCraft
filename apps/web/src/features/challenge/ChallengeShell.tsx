@@ -23,9 +23,12 @@ export const MODE_SECONDARY_BTN =
 export const MODE_SKIP_BTN =
   'flex items-center justify-center rounded-sm border border-ochre/50 px-4 py-2.5 text-label-md text-ochre transition-colors hover:bg-ochre/10';
 
+/** 玩法大动作钮的几何与字阶（8px 圆角、加高；配色与投影由各按钮自给） */
+export const MODE_CARD_BASE =
+  'flex items-center justify-center gap-2 rounded-[8px] py-3.5 text-body-sm font-medium';
+
 /** 玩法「听 / 看」动作钮类串（白卡：听本句 / 先听原句——整卡可点，悬停加深投影） */
-export const MODE_CARD_BTN =
-  'flex items-center justify-center gap-2 rounded-[8px] bg-surface-container-lowest py-3.5 text-body-sm font-medium text-on-surface shadow-sm transition-shadow hover:shadow-md disabled:opacity-40';
+export const MODE_CARD_BTN = `${MODE_CARD_BASE} bg-surface-container-lowest text-on-surface shadow-sm transition-shadow hover:shadow-md disabled:opacity-40`;
 
 /**
  * 逐词判分着色（听写 / 背诵玩法共用；早返回不嵌套三元）

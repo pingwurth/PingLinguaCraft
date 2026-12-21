@@ -1082,8 +1082,10 @@ export default function SettingsPage() {
           {/* 新增表单（编辑表单在对应档案行的原位置就地渲染） */}
           {draft && !draft.id && <div className="mb-4">{renderProfileForm()}</div>}
 
-          {/* 档案列表（按能力分组） */}
-          {(['llm', 'translate', 'stt', 'tts', 'align', 'speech_eval'] as const).map((cap) => {
+          {/* 档案列表（按能力分组）；列表查询失败时不渲染——data 为空会让六个能力组各自
+              落「未配置」空态，与上方失败提示同屏，用户会误以为档案真没配过 */}
+          {!providers.isError &&
+            (['llm', 'translate', 'stt', 'tts', 'align', 'speech_eval'] as const).map((cap) => {
             const rows = (providers.data?.providers ?? []).filter((p) => p.capability === cap);
             return (
               /* 单个能力分组 */

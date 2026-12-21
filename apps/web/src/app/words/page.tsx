@@ -87,6 +87,58 @@ export default function WordsPage() {
     onSettled: () => void words.refetch(),
   });
 
+  /** 词表：装载 / 失败 / 空 / 列表（早返回，不嵌套三元） */
+  const renderWords = () => {
+    /* 词本未选定（词本列表还在装载 / 没有任何词本 / 词本列表失败）：词表查询未启用、
+       isLoading 恒为 false，不拦就会落进「此本尚空」——装载期闪一下错态，无词本时与
+       左栏「还没有词本」提示打架；这三种情况左栏自有装载 / 空态 / 失败提示 */
+    if (!current) return null;
+    if (words.isLoading) return (
+      /* 装载中 */
+      <p className="py-12 text-center text-body-sm text-on-surface-variant">装载中…</p>
+    );
+    if (words.isError) return (
+      /* 装载失败（失败 ≠ 此本尚空） */
+      <p className="py-12 text-center text-body-sm text-destructive">
+        词表装载失败：{errMsg(words.error)}
+      </p>
+    );
+    if ((words.data?.words ?? []).length === 0) return (
+      /* 空态：首页空态惯用语 */
+      <section className="flex flex-col items-center justify-center rounded-[8px] border border-dashed border-outline-variant/60 bg-surface-container-lowest/50 px-6 py-16 text-center">
+        {/* 空态图标 */}
+        <span aria-hidden className="material-symbols-outlined mb-3 text-4xl text-outline">
+          history_edu
+        </span>
+        {/* 空态标题 */}
+        <p className="font-serif text-lg text-on-surface">此本尚空</p>
+        {/* 空态引导 */}
+        <p className="mt-1 max-w-sm text-body-sm text-on-surface-variant">
+          在播放页点词 →「生词本」收录
+        </p>
+      </section>
+    );
+    return (
+      /* 词条卡列表 */
+      <div className="flex flex-col gap-2">
+        {(words.data?.words ?? []).map((w) => (
+          <WordRow
+            key={w.id}
+            word={w}
+            expanded={expanded === w.id}
+            onToggle={() => setExpanded(expanded === w.id ? null : w.id)}
+            onGenNote={() => genNote.mutate(w.id)}
+            // 以 mutation 自身的 variables（发起时的 wordId）判行，而非
+            // 当前端开行——A 生成中收起转开 B 时，B 不会误显「生成中」
+            notePending={genNote.isPending && genNote.variables === w.id}
+            noteError={genNote.isError && genNote.variables === w.id ? errMsg(genNote.error) : null}
+            onSaved={() => void words.refetch()}
+          />
+        ))}
+      </div>
+    );
+  };
+
   return (
     /* 页面容器：与首页同款冷灰页底；内容限宽 */
     <div className="w-full bg-surface px-5 py-6 md:px-10 md:py-10 md:pb-16">
@@ -186,47 +238,7 @@ export default function WordsPage() {
 
           {/* 词表栏（三态分离：装载 / 失败 / 空 / 列表） */}
           <section className="min-w-0 flex-1">
-            {words.isLoading ? (
-              /* 装载中 */
-              <p className="py-12 text-center text-body-sm text-on-surface-variant">装载中…</p>
-            ) : words.isError ? (
-              /* 装载失败（失败 ≠ 此本尚空） */
-              <p className="py-12 text-center text-body-sm text-destructive">
-                词表装载失败：{errMsg(words.error)}
-              </p>
-            ) : (words.data?.words ?? []).length === 0 ? (
-              /* 空态：首页空态惯用语 */
-              <section className="flex flex-col items-center justify-center rounded-[8px] border border-dashed border-outline-variant/60 bg-surface-container-lowest/50 px-6 py-16 text-center">
-                {/* 空态图标 */}
-                <span aria-hidden className="material-symbols-outlined mb-3 text-4xl text-outline">
-                  history_edu
-                </span>
-                {/* 空态标题 */}
-                <p className="font-serif text-lg text-on-surface">此本尚空</p>
-                {/* 空态引导 */}
-                <p className="mt-1 max-w-sm text-body-sm text-on-surface-variant">
-                  在播放页点词 →「生词本」收录
-                </p>
-              </section>
-            ) : (
-              /* 词条卡列表 */
-              <div className="flex flex-col gap-2">
-                {(words.data?.words ?? []).map((w) => (
-                  <WordRow
-                    key={w.id}
-                    word={w}
-                    expanded={expanded === w.id}
-                    onToggle={() => setExpanded(expanded === w.id ? null : w.id)}
-                    onGenNote={() => genNote.mutate(w.id)}
-                    // 以 mutation 自身的 variables（发起时的 wordId）判行，而非
-                    // 当前端开行——A 生成中收起转开 B 时，B 不会误显「生成中」
-                    notePending={genNote.isPending && genNote.variables === w.id}
-                    noteError={genNote.isError && genNote.variables === w.id ? errMsg(genNote.error) : null}
-                    onSaved={() => void words.refetch()}
-                  />
-                ))}
-              </div>
-            )}
+            {renderWords()}
           </section>
         </div>
       </div>

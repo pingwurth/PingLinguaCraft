@@ -15,7 +15,7 @@ import { api } from '@/lib/api';
 import type { CueDTO } from '@/lib/api';
 import { useRecorder } from '@/features/practice/useRecorder';
 import { playSentenceOnce, stopPlayback } from '@/features/practice/playUtils';
-import { ChallengeShell, MODE_CARD_BTN, MODE_PRIMARY_BTN, useChallengeRun } from './ChallengeShell';
+import { ChallengeShell, MODE_CARD_BASE, MODE_CARD_BTN, MODE_PRIMARY_BTN, useChallengeRun } from './ChallengeShell';
 import type { RecorderState } from '@/features/practice/useRecorder';
 
 /** 评分响应（契约见 @pinglc/core ShadowScoreDTO） */
@@ -166,7 +166,7 @@ export function ShadowMode({
         <button
           type="button"
           onClick={() => (recorder.state === 'recording' ? recorder.stop() : startRecording())}
-          className={`flex items-center justify-center gap-2 rounded-[8px] py-3.5 text-body-sm font-medium shadow-sm transition-colors ${
+          className={`${MODE_CARD_BASE} shadow-sm transition-colors ${
             recorder.state === 'recording'
               ? 'bg-destructive text-destructive-foreground'
               : 'bg-shell-seal text-on-shell-seal hover:bg-primary'

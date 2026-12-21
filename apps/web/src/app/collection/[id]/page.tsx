@@ -24,6 +24,7 @@ import { api, type Collection, type MaterialListItem } from '@/lib/api';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Pagination } from '@/components/Pagination';
 import { MATERIAL_PAGE_DEFAULT } from '@/lib/limits';
+import { trapTabWithin } from '@/lib/focus';
 import { HOME_QUERY_KEY } from '@/features/home/query-keys';
 import { CollectionHeader } from '@/features/home/CollectionHeader';
 import { MaterialRow } from '@/features/home/MaterialRow';
@@ -169,6 +170,53 @@ export default function CollectionDetailPage({ params }: { params: Promise<{ id:
     setConfirmOpen(true);
   };
 
+  /** 材料列表：装载 / 失败 / 空卷 / 行卡（早返回，不嵌套三元） */
+  const renderList = () => {
+    if (list.isLoading) return (
+      <p className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</p>
+    );
+    if (list.isError) return (
+      /* 查询失败 ≠ 此卷尚空：落到空态会误报空卷 */
+      <p role="alert" className="py-16 text-center text-body-sm text-destructive">
+        材料装载失败：{list.error.message}
+      </p>
+    );
+    if (materials.length === 0) return (
+      /* 空卷：虚线空态卡 + 导入入口 */
+      <section className="flex flex-col items-center justify-center rounded-[8px] border border-dashed border-outline-variant/60 bg-surface-container-lowest/50 px-6 py-16 text-center">
+        {/* 空态图标 */}
+        <span aria-hidden className="material-symbols-outlined mb-3 text-4xl text-outline">import_contacts</span>
+        {/* 空态标题 */}
+        <p className="font-serif text-lg text-on-surface">此卷尚空</p>
+        {/* 空态引导 */}
+        <p className="mt-1 max-w-sm text-body-sm text-on-surface-variant">导入音视频、文本或链接，开始研习。</p>
+        {/* 空态动作：导入新材料到此集 */}
+        <Link
+          href={`/import?collectionId=${collectionId}`}
+          className="mt-5 flex items-center justify-center gap-1.5 rounded-sm bg-shell-seal px-4 py-2 text-title-sm text-on-shell-seal shadow-sm transition-colors hover:bg-primary"
+        >
+          <span aria-hidden className="material-symbols-outlined text-[18px]">add_box</span>
+          导入新材料到此集
+        </Link>
+      </section>
+    );
+    return (
+      <section className="flex flex-col gap-3">
+        {materials.map((m, i) => (
+          /* 单篇材料行卡（卷内位次跨页连续；行尾给移动到其他卷，处理中禁移） */
+          <MaterialRow
+            key={m.id}
+            m={m}
+            index={(page - 1) * MATERIAL_PAGE_DEFAULT + i}
+            onMove={() => openMove(m)}
+            moveDisabled={m.subtitleStatus === 'processing'}
+            moving={moving?.id === m.id && moveMaterial.isPending}
+          />
+        ))}
+      </section>
+    );
+  };
+
   return (
     /* 页面容器：与首页同款冷灰页底；内容限宽列 6xl */
     <div className="w-full bg-surface px-5 py-6 md:px-10 md:py-10 md:pb-16">
@@ -235,46 +283,7 @@ export default function CollectionDetailPage({ params }: { params: Promise<{ id:
         )}
 
         {/* 材料列表：装载 / 失败 / 空卷 三态分离；有数据为首页同款行卡 */}
-        {list.isLoading ? (
-          <p className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</p>
-        ) : list.isError ? (
-          /* 查询失败 ≠ 此卷尚空：落到空态会误报空卷 */
-          <p role="alert" className="py-16 text-center text-body-sm text-destructive">
-            材料装载失败：{list.error.message}
-          </p>
-        ) : materials.length === 0 ? (
-          /* 空卷：虚线空态卡 + 导入入口 */
-          <section className="flex flex-col items-center justify-center rounded-[8px] border border-dashed border-outline-variant/60 bg-surface-container-lowest/50 px-6 py-16 text-center">
-            {/* 空态图标 */}
-            <span aria-hidden className="material-symbols-outlined mb-3 text-4xl text-outline">import_contacts</span>
-            {/* 空态标题 */}
-            <p className="font-serif text-lg text-on-surface">此卷尚空</p>
-            {/* 空态引导 */}
-            <p className="mt-1 max-w-sm text-body-sm text-on-surface-variant">导入音视频、文本或链接，开始研习。</p>
-            {/* 空态动作：导入新材料到此集 */}
-            <Link
-              href={`/import?collectionId=${collectionId}`}
-              className="mt-5 flex items-center justify-center gap-1.5 rounded-sm bg-shell-seal px-4 py-2 text-title-sm text-on-shell-seal shadow-sm transition-colors hover:bg-primary"
-            >
-              <span aria-hidden className="material-symbols-outlined text-[18px]">add_box</span>
-              导入新材料到此集
-            </Link>
-          </section>
-        ) : (
-          <section className="flex flex-col gap-3">
-            {materials.map((m, i) => (
-              /* 单篇材料行卡（卷内位次跨页连续；行尾给移动到其他卷，处理中禁移） */
-              <MaterialRow
-                key={m.id}
-                m={m}
-                index={(page - 1) * MATERIAL_PAGE_DEFAULT + i}
-                onMove={() => openMove(m)}
-                moveDisabled={m.subtitleStatus === 'processing'}
-                moving={moving?.id === m.id && moveMaterial.isPending}
-              />
-            ))}
-          </section>
-        )}
+        {renderList()}
 
         {/* 分页控件（共享分段药丸；单页自动隐藏） */}
         <Pagination
@@ -359,7 +368,7 @@ interface MoveDialogProps {
 
 /**
  * 移动材料弹窗（表单/选择类弹窗骨架：遮罩 + 白卡）：挂载即开、卸载即关；
- * 打开聚焦取消钮（键盘落点在安全侧），Esc 关闭，关闭还原焦点到触发钮
+ * 打开聚焦取消钮（键盘落点在安全侧），Esc 关闭，Tab 在卡内环绕，关闭还原焦点到触发钮
  * @param props 见 MoveDialogProps
  */
 function MoveDialog({
@@ -372,8 +381,9 @@ function MoveDialog({
   onPick,
   onClose,
 }: MoveDialogProps) {
-  /* 取消钮引用：打开时聚焦 */
+  /* 取消钮引用：打开时聚焦；卡片引用：Tab 焦点陷阱容器 */
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   /* 打开前的焦点元素：关闭时还原（触发钮已卸载则略过） */
   const openerRef = useRef<HTMLElement | null>(null);
   /* 最新值经 ref 入监听闭包（生命周期 effect 依赖为空，不受父层重渲染影响） */
@@ -384,12 +394,13 @@ function MoveDialog({
     onCloseRef.current = onClose;
   });
 
-  /* 挂载：记下触发钮并聚焦取消钮，监听 Esc（移动进行中封路）；卸载：还原焦点 */
+  /* 挂载：记下触发钮并聚焦取消钮，监听 Esc（移动进行中封路）与 Tab 焦点陷阱；卸载：还原焦点 */
   useEffect(() => {
     openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     cancelRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !pendingRef.current) onCloseRef.current();
+      trapTabWithin(cardRef.current, e);
     };
     window.addEventListener('keydown', onKey);
     return () => {
@@ -398,6 +409,41 @@ function MoveDialog({
       if (target?.isConnected) target.focus();
     };
   }, []);
+
+  /** 目标卷清单：装载 / 失败 / 无其他卷 / 列表（早返回，不嵌套三元） */
+  const renderTargets = () => {
+    if (loading) return (
+      <p className="py-6 text-center text-body-sm text-on-surface-variant">装载中…</p>
+    );
+    if (loadError) return (
+      /* 装载失败 ≠ 空库：如实报错，否则用户被误导去藏经阁立卷 */
+      <p role="alert" className="py-6 text-center text-body-sm text-destructive">
+        目标卷列表装载失败：{loadError}
+      </p>
+    );
+    if (targets.length === 0) return (
+      <p className="py-6 text-center text-body-sm text-on-surface-variant">
+        库中暂无其他卷，先去藏经阁立卷。
+      </p>
+    );
+    return (
+      targets.map((c) => (
+        /* 单个目标卷行（点选即提交移动；进行中禁点） */
+        <button
+          key={c.id}
+          type="button"
+          disabled={pending}
+          onClick={() => onPick(c.id)}
+          className="flex items-center justify-between gap-2 rounded-sm bg-surface-container-low px-3 py-2 text-left text-body-sm text-on-surface transition-colors hover:bg-surface-container disabled:opacity-50"
+        >
+          {/* 卷名 */}
+          <span className="truncate">{c.name}</span>
+          {/* 篇数注 */}
+          <span className="shrink-0 text-label-sm text-outline">{c.materialCount} 篇</span>
+        </button>
+      ))
+    );
+  };
 
   return (
     /* 遮罩层：浓墨半透（scrim token），点空白处关闭（进行中封路） */
@@ -410,8 +456,12 @@ function MoveDialog({
         if (e.target === e.currentTarget && !pending) onClose();
       }}
     >
-      {/* 弹窗卡：白纸卡 + 8px 圆角 + 重投影 */}
-      <div className="w-full max-w-sm rounded-[8px] bg-surface-container-lowest p-5 shadow-lg">
+      {/* 弹窗卡：白纸卡 + 8px 圆角 + 重投影；tabIndex=-1 使卡片可编程聚焦（焦点陷阱的落点） */}
+      <div
+        ref={cardRef}
+        tabIndex={-1}
+        className="w-full max-w-sm rounded-[8px] bg-surface-container-lowest p-5 shadow-lg outline-none"
+      >
         {/* 头行：小印 + 标题 + 关闭钮 */}
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2">
@@ -451,34 +501,7 @@ function MoveDialog({
 
         {/* 目标卷清单：装载 / 失败 / 无其他卷 三态 */}
         <div className="mt-4 flex max-h-72 flex-col gap-1 overflow-y-auto">
-          {loading ? (
-            <p className="py-6 text-center text-body-sm text-on-surface-variant">装载中…</p>
-          ) : loadError ? (
-            /* 装载失败 ≠ 空库：如实报错，否则用户被误导去藏经阁立卷 */
-            <p role="alert" className="py-6 text-center text-body-sm text-destructive">
-              目标卷列表装载失败：{loadError}
-            </p>
-          ) : targets.length === 0 ? (
-            <p className="py-6 text-center text-body-sm text-on-surface-variant">
-              库中暂无其他卷，先去藏经阁立卷。
-            </p>
-          ) : (
-            targets.map((c) => (
-              /* 单个目标卷行（点选即提交移动；进行中禁点） */
-              <button
-                key={c.id}
-                type="button"
-                disabled={pending}
-                onClick={() => onPick(c.id)}
-                className="flex items-center justify-between gap-2 rounded-sm bg-surface-container-low px-3 py-2 text-left text-body-sm text-on-surface transition-colors hover:bg-surface-container disabled:opacity-50"
-              >
-                {/* 卷名 */}
-                <span className="truncate">{c.name}</span>
-                {/* 篇数注 */}
-                <span className="shrink-0 text-label-sm text-outline">{c.materialCount} 篇</span>
-              </button>
-            ))
-          )}
+          {renderTargets()}
         </div>
 
         {/* 底部：取消 */}
