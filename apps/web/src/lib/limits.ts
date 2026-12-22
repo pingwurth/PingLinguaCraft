@@ -23,5 +23,5 @@ export const COLLECTION_NAME_MAX = 40;
 /** 字幕文件体积上限（字节）：上传导入的服务端 413 闸与导入向导选文件时的前端提示共用单源 */
 export const SUBTITLE_MAX_BYTES = 5 * 1024 * 1024;
 
-/** 字幕上限的人读文案（MB 取整；上限改动时文案同步） */
-export const SUBTITLE_MAX_LABEL = `${SUBTITLE_MAX_BYTES / 1024 / 1024}MB`;
+/** 字幕超限提示（服务端 413 文案与导入向导选文件时的前端提示共用同一句；上限改动时文案同步） */
+export const SUBTITLE_MAX_ERROR = `字幕文件超过 ${SUBTITLE_MAX_BYTES / 1024 / 1024}MB 上限`;

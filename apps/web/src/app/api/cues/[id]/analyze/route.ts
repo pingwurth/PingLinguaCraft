@@ -8,6 +8,7 @@ import { and, eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import { cues, favorites } from '@/lib/db/schema';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
+import { AI_ANALYSIS_JOB } from '@/lib/server/stale-pending';
 import { favoriteSnapshotOf } from '@/lib/server/favorites';
 import { parseIdParam } from '@/lib/server/params';
 
@@ -60,7 +61,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       .run();
   }
 
-  const jobId = createJob({ type: 'ai_analysis', cueId, payload: { favoriteId: fav.id } });
+  const jobId = createJob({ type: AI_ANALYSIS_JOB.type, cueId, payload: { [AI_ANALYSIS_JOB.payloadKey]: fav.id } });
   startPipeline(jobId);
   return NextResponse.json({ favoriteId: fav.id, jobId }, { status: 202 });
 }

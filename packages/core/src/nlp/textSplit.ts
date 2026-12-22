@@ -16,11 +16,22 @@
 
 import { ABBREVIATIONS } from './abbreviations';
 
-/** 整段只由空白与标点构成（ASCII / Latin-1 常用标点、通用标点、CJK 与全角标点；
- *  CJK 区间只取到 U+3002 与括引号 U+3008–301F——U+3003 起夹着々〆〇与苏州码，不是标点）；
+/** 空白与标点的宽区间（ASCII / Latin-1 常用标点、通用标点、CJK 与全角标点）；
  *  不用 \p{P}——core 须能被 Hermes 直接消费，Unicode 属性转义的兼容性不在既有保证内 */
 const PUNCT_ONLY_RE =
-  /^[\s\u0021-\u002F\u003A-\u0040\u005B-\u0060\u007B-\u007E\u00A1\u00AB\u00B7\u00BB\u00BF\u2000-\u206F\u3000-\u3002\u3008-\u301F\uFE10-\uFE1F\uFE30-\uFE4F\uFE50-\uFE6B\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65]*$/;
+  /^[\s\u0021-\u002F\u003A-\u0040\u005B-\u0060\u007B-\u007E\u00A1\u00AB\u00B7\u00BB\u00BF\u2000-\u206F\u3000-\u303F\uFE10-\uFE1F\uFE30-\uFE4F\uFE50-\uFE6B\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65]*$/;
+
+/** CJK 符号区里夹着的内容字符（叠字 々、〆、〇 与苏州码）：不是标点，不能当纯标点丢掉 */
+const CJK_CONTENT_RE = /[\u3005\u3006\u3007\u3021-\u3029\u3038-\u303A]/;
+
+/**
+ * 判断片段是否只由空白与标点构成（段尾碎片并入与最终过滤共用同一判据）
+ * @param seg 待判片段
+ * @returns 只含空白与标点返回 true
+ */
+function isPunctOnly(seg: string): boolean {
+  return PUNCT_ONLY_RE.test(seg) && !CJK_CONTENT_RE.test(seg);
+}
 
 /** 分句可配置参数 */
 export interface TextSplitOptions {
@@ -117,7 +128,7 @@ export function splitSentences(text: string, opts: TextSplitOptions = {}): strin
     // 段落剩余内容（无句末标点的段）
     const rest = buf.trim();
     // 段尾只剩标点 / 分隔线（***、---、———）：不成句，也不并进上一句
-    if (rest && !PUNCT_ONLY_RE.test(rest)) {
+    if (rest && !isPunctOnly(rest)) {
       // 仅「真正的孤词碎片」并入上一句：含「字母+句界标点」（如 "A. red"、
       // "U.S."）的碎片像独立成句的单位，回并会把已切开的句界吞回去；数字后
       // 的小数点（"3.5"、"1.2.3"）不是句界，照常并入
@@ -200,5 +211,5 @@ export function splitSentences(text: string, opts: TextSplitOptions = {}): strin
   // 第四步：丢弃全是标点 / 空白的片段——它们不是可合成的句子；不丢弃的话文本导入的
   // 「未切出有效句子」闸永不触发，一段标点也能建出材料并派发 TTS。判据只排除「纯标点」：
   // emoji / 中日韩文字等非 ASCII 内容照常产出（硬切逻辑与其测试依赖这一点）
-  return out.filter((s) => !PUNCT_ONLY_RE.test(s));
+  return out.filter((s) => !isPunctOnly(s));
 }

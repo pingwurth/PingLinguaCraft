@@ -7,6 +7,7 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import { favorites } from '@/lib/db/schema';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
+import { AI_ANALYSIS_JOB } from '@/lib/server/stale-pending';
 import { parseIdParam, readJsonBody } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
@@ -51,7 +52,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     .set({ aiAnalysisStatus: 'pending', updatedAt: new Date() })
     .where(eq(favorites.id, fav.id))
     .run();
-  const jobId = createJob({ type: 'ai_analysis', cueId: fav.cueId, payload: { favoriteId: fav.id } });
+  const jobId = createJob({ type: AI_ANALYSIS_JOB.type, cueId: fav.cueId, payload: { [AI_ANALYSIS_JOB.payloadKey]: fav.id } });
   startPipeline(jobId);
   return NextResponse.json({ jobId }, { status: 202 });
 }

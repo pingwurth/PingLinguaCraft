@@ -19,7 +19,7 @@ import { getDb } from '@/lib/db';
 import { collections, materials } from '@/lib/db/schema';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
 import { materialDir, extFromMime, relMediaPath } from '@/lib/server/media';
-import { SUBTITLE_MAX_BYTES, SUBTITLE_MAX_LABEL } from '@/lib/limits';
+import { SUBTITLE_MAX_BYTES, SUBTITLE_MAX_ERROR } from '@/lib/limits';
 
 export const runtime = 'nodejs';
 
@@ -58,7 +58,7 @@ export async function POST(request: Request) {
   // 字幕超限直接拒绝（建材料行 / 落媒体之前）：此前越界静默跳过、管线转走 STT，
   // 用户以为字幕已生效
   if (subtitle && subtitle.size > SUBTITLE_MAX_BYTES) {
-    return NextResponse.json({ error: `字幕文件超过 ${SUBTITLE_MAX_LABEL} 上限` }, { status: 413 });
+    return NextResponse.json({ error: SUBTITLE_MAX_ERROR }, { status: 413 });
   }
   const db = getDb();
   const collection = db

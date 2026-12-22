@@ -20,7 +20,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Collection, type JobDTO, type ProviderDTO } from '@/lib/api';
 import { FOCUSABLE_SELECTOR } from '@/lib/focus';
-import { SUBTITLE_MAX_BYTES, SUBTITLE_MAX_LABEL } from '@/lib/limits';
+import { SUBTITLE_MAX_BYTES, SUBTITLE_MAX_ERROR } from '@/lib/limits';
 import { progressTone } from '@/lib/format';
 import { INPUT_CLS, OUTLINE_SEAL_BTN_SM } from '@/lib/ui-classes';
 
@@ -465,7 +465,7 @@ function ImportWizard() {
               if (f && f.size > SUBTITLE_MAX_BYTES) {
                 e.target.value = '';
                 setSubtitleFile(null);
-                setNoticeError(`字幕文件超过 ${SUBTITLE_MAX_LABEL} 上限`);
+                setNoticeError(SUBTITLE_MAX_ERROR);
                 return;
               }
               setSubtitleFile(f);
