@@ -4,7 +4,7 @@
  * 桌面端全局顶栏（TopBar）——完全参照设计稿 linguacraft_16 复刻
  *
  * 三段结构（排布与设计稿一致）：
- * - 全局检索框（左，w-96 压印槽）：surface-container-low 冷灰底 + search 图标内嵌，
+ * - 全局检索框（左，弹性宽度、上限 w-96 的压印槽；md~lg 区间让位给右段）：surface-container-low 冷灰底 + search 图标内嵌，
  *   卷名 / 材料标题即时检索，下拉结果面板支持 ↑↓ 选择、Enter 跳转、Esc 关闭、
  *   点击面板外关闭（检索逻辑与结果渲染复用 features/search，与移动端全屏检索同源）；
  *   ⌘K / Ctrl+K 聚焦检索框（占位符快捷键提示真实可用）
@@ -21,6 +21,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { ENGINE_STATUS_META, engineStatusOf } from '@/lib/engine-status';
 import { SEARCH_PLACEHOLDER, useGlobalSearch } from '@/features/search/useGlobalSearch';
 import { SearchResultList, optionId } from '@/features/search/SearchResultList';
 import { api, type EngineInfo } from '@/lib/api';
@@ -111,12 +112,8 @@ export function TopBar() {
     staleTime: 30_000,
     refetchInterval: 60_000,
   });
-  const engineOnline = engine.data?.healthy === true;
-  /* 状态灯文案（顺序赋值，不嵌套三元） */
-  let engineText: string;
-  if (engine.isPending) engineText = '引擎探询中…';
-  else if (engineOnline) engineText = '引擎在线 · 本地推理';
-  else engineText = '引擎休眠 · 离线';
+  /* 状态灯的文案与颜色：判据和呈现表都与设置页状态卡共用单源（查询失败 ≠ 离线，单独给文案） */
+  const engineMeta = ENGINE_STATUS_META[engineStatusOf(engine)];
 
   /** 跳转命中项并复位（键盘 Enter 路径；Link 点击路径走自身导航 + onSelect 善后） */
   const go = (href: string) => {
@@ -171,9 +168,12 @@ export function TopBar() {
   return (
     /* 桌面顶栏：吸顶 + surface/80 毛玻璃 + 设计稿原样极淡投影（替代纸墨 1px 细线） */
     <header className="sticky top-0 z-30 hidden bg-surface/80 shadow-shell backdrop-blur-xl md:block">
-      <div className="flex h-16 items-center justify-between px-10">
-        {/* 左段：全局检索槽（w-96 定宽；冷灰压印底 + 图标内嵌，设计稿同款） */}
-        <div ref={boxRef} className="relative w-96 shrink-0">
+      {/* gap：md~lg 区间检索槽收缩到底时仍与右段留出间距 */}
+      <div className="flex h-16 items-center justify-between gap-6 px-10">
+        {/* 左段：全局检索槽（冷灰压印底 + 图标内嵌，设计稿同款）。弹性宽度、上限 384px：
+            lg 及以上与原定宽一致；md~lg 区间侧栏已占 256px，顶栏放不下「定宽检索槽 + 右段」
+            （内容 763px 不收缩，768 宽度下整页横向溢出 211px），此时由检索槽收缩让位 */}
+        <div ref={boxRef} className="relative min-w-0 max-w-96 flex-1">
           {/* 压印槽容器：图标 + 透明输入框；聚焦时染深一阶（键盘焦点可见性） */}
           <div className="flex items-center gap-2 rounded-md bg-surface-container-low px-4 py-1 text-on-surface-variant transition-colors focus-within:bg-surface-container">
             {/* 检索图标：内嵌槽内左侧（20px，继承赭褐） */}
@@ -189,6 +189,8 @@ export function TopBar() {
                 setOpen(true);
               }}
               onFocus={() => setOpen(true)}
+              /* 已聚焦的输入框再点一次不会派发 focus：Esc 收起面板后靠 click 重开 */
+              onClick={() => setOpen(true)}
               onKeyDown={onKeyDown}
               role="combobox"
               aria-expanded={showPanel}
@@ -242,11 +244,10 @@ export function TopBar() {
           <div className="flex items-center gap-2">
             <span
               aria-hidden
-              className={`size-2 rounded-full ${
-                engineOnline ? 'bg-shell-bamboo' : 'bg-surface-container-highest'
-              }`}
+              className={`size-2 rounded-full ${engineMeta.dot}`}
             />
-            <span className="text-label-sm text-on-surface-variant">{engineText}</span>
+            {/* md~lg 区间视觉隐藏但读屏可读（圆点是 aria-hidden，文字再摘出 DOM 状态信息就全丢了） */}
+            <span className="sr-only text-label-sm text-on-surface-variant lg:not-sr-only">{engineMeta.bar}</span>
           </div>
           {/* 导入文献：中性 container-high 按钮（设计稿顶栏按钮形态）→ 导入向导 */}
           <Link

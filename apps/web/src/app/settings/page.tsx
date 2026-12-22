@@ -18,7 +18,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { engineStatusOf, type EngineStatus } from '@/lib/engine-status';
+import { ENGINE_STATUS_META, engineStatusOf } from '@/lib/engine-status';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { api, type EngineInfo, type ProviderDTO } from '@/lib/api';
 import { ApiError, type EngineCapabilities, type JobDTO, type TtsVoiceOptions } from '@pinglc/core';
@@ -270,14 +270,6 @@ function namePlaceholder(d: { capability: string; kind: 'cloud' | 'local' }): st
   if (!rule) return '如 本地引擎';
   return d.kind === 'local' && !rule.cloudOnly ? rule.nameHint.local : rule.nameHint.cloud;
 }
-
-/** 状态键 → 状态点颜色与文案（状态键判据与顶栏状态灯共用单源 engineStatusOf；颜色一律用语义 token） */
-const ENGINE_STATUS_META: Record<EngineStatus, { dot: string; text: string }> = {
-  error: { dot: 'bg-surface-container-highest', text: '状态未知（查询失败）' },
-  loading: { dot: 'bg-surface-container-highest', text: '查询中…' },
-  healthy: { dot: 'bg-shell-bamboo', text: '运行中' },
-  down: { dot: 'bg-destructive', text: '未启动（./scripts/start.sh engine）' },
-};
 
 /**
  * 设置页组件：页头 + 句藏入口 + 引擎状态卡 + 六能力档案管理 + 使用说明
@@ -984,13 +976,13 @@ export default function SettingsPage() {
             {/* 状态点（在线竹青 / 离线破红 / 查询失败与查询中为中性灰） */}
             <span
               aria-hidden
-              className={`inline-block size-2.5 rounded-full ${ENGINE_STATUS_META[engineStatusOf(engine)].dot}`}
+              className={`inline-block size-2.5 rounded-full ${ENGINE_STATUS_META[engineStatusOf(engine)].cardDot}`}
             />
             {/* 卡片标题 */}
             <h3 className="text-title-sm text-on-surface">本地 AI 引擎（127.0.0.1:8765）</h3>
             {/* 状态文案 */}
             <span className="ml-auto text-label-md text-on-surface-variant">
-              {ENGINE_STATUS_META[engineStatusOf(engine)].text}
+              {ENGINE_STATUS_META[engineStatusOf(engine)].card}
             </span>
           </div>
           {/* 引擎状态查询失败（失败态与「未启动」分开呈现） */}

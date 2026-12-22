@@ -5,9 +5,11 @@
 #   1) 优先按 ~/.pinglc/run/ 下的 PID 文件找到进程组，先 SIGTERM 优雅终止，
 #      10s 未退出再 SIGKILL 强杀——按进程组（负 PGID）整体终止，
 #      连带清理 pnpm/uv/next dev 派生的全部子进程
-#   2) PID 文件内容做安全校验（纯数字 >1 且 /proc 命令行命中本服务进程特征），
-#      防 PID 复用后负 PID 组杀误伤无关进程组；校验不过则丢弃 PID 文件并告警
-#   3) PID 文件丢失但端口仍被占用时，回退按端口探测 PID，同样校验后按其进程组终止
+#   2) PID 文件内容做安全校验（纯数字 >1 且 /proc 命令行命中本服务进程特征；lib.sh 的
+#      service_pid，与 start.sh / status 同一判据），防 PID 复用后负 PID 组杀误伤无关
+#      进程组；校验不过则丢弃 PID 文件并告警
+#   3) PID 文件丢失但端口仍被占用时，回退按端口探测 PID：监听者所在进程组的组长命中
+#      本服务特征才整组终止，否则只杀监听者单进程（防波及终端会话）
 #
 # 用法：
 #   ./scripts/stop.sh            # 停止全部（web + engine）
@@ -29,13 +31,9 @@ warn() { printf '\033[1;33m[未运行]\033[0m %s\n' "$*"; }
 # ---- 停止单个服务：$1=服务名 $2=端口 $3=进程特征正则（组杀前校验用）----
 stop_one() {
   local name="$1" port="$2" pattern="$3" pid
-  pid="$(alive_pid "$RUN_DIR/$name.pid")"
+  # service_pid 已含 PID 复用防护：命令行不匹配本服务则告警、丢弃 PID 文件、按未运行处理
+  pid="$(service_pid "$RUN_DIR/$name.pid" "$pattern" "$name")"
   if [[ -n "$pid" ]]; then
-    if ! pid_matches "$pid" "$pattern"; then
-      warn "$name PID 文件指向的进程（$pid）命令行不匹配本服务（疑似 PID 复用），丢弃 PID 文件不做终止"
-      rm -f "$RUN_DIR/$name.pid"
-      return 0
-    fi
     info "$name（进程组 $(pgid_of "$pid")）发送 SIGTERM ..."
     if kill_group "$pid"; then
       ok "$name"
@@ -48,16 +46,22 @@ stop_one() {
   fi
 
   # 回退：PID 文件不在，但端口仍被占用——校验进程特征后终止
-  # 安全约束：只有「PID == 自己的 PGID」（组长，即 setsid 拉起的独立组）才按组杀；
-  # 手动在终端跑的 next dev/pnpm dev 与终端共享进程组，负 PID 组杀会波及终端会话
-  local holder
+  # 安全约束：监听端口的往往是组长派生的子 / 孙进程（start.sh 拉起的服务：
+  # pnpm → next dev → next-server、uv run → uvicorn，组长才是本服务进程链的根），
+  # 所以判「监听者所在进程组的组长命令行命中本服务特征」——命中才整组终止；组长不命中
+  # （例如在终端里手动起的服务，组长是终端 shell）才退回只杀监听者单进程，
+  # 负 PID 组杀会波及终端会话
+  local holder leader
   holder="$(port_pid "$port")"
   if [[ -n "$holder" ]]; then
     if ! pid_matches "$holder" "$pattern"; then
       warn "端口 $port 被 PID $holder 占用但特征不匹配（非本脚本管理的服务），不动它——请自行确认后处理"
       return 0
     fi
-    if [[ "$(pgid_of "$holder")" == "$holder" ]]; then
+    leader="$(pgid_of "$holder")"
+    # 组杀判据必须可证伪：pid_matches 在无 procfs 的平台恒真（fail-open），那里一律退回单进程——
+    # 否则任何端口占用者（包括与终端共享进程组的手动服务）都会被整组终止
+    if [[ -d /proc && -n "$leader" ]] && pid_matches "$leader" "$pattern"; then
       info "$name 无 PID 文件，端口 $port 被 PID $holder 占用（独立进程组），按组终止 ..."
       if kill_group "$holder"; then
         ok "$name（按端口清理 PID $holder）"
@@ -80,10 +84,11 @@ stop_one() {
 
 # ---- 查看运行状态 ----
 show_status() {
-  local name port pid
-  for spec in "engine $ENGINE_PORT" "web $WEB_PORT"; do
-    read -r name port <<<"$spec"
-    pid="$(alive_pid "$RUN_DIR/$name.pid")"
+  local name port pattern pid
+  for spec in "engine $ENGINE_PORT $ENGINE_PATTERN" "web $WEB_PORT $WEB_PATTERN"; do
+    read -r name port pattern <<<"$spec"
+    # 与 start.sh 同一判据：PID 被复用的残留文件不再显示成「运行中」；status 只读，不删 PID 文件
+    pid="$(service_pid "$RUN_DIR/$name.pid" "$pattern" "$name" 1)"
     if [[ -n "$pid" ]]; then
       printf '  %-8s 运行中  PID %s\n' "$name" "$pid"
     else
@@ -100,10 +105,10 @@ show_status() {
 # ---- 参数分发 ----
 # 特征正则锚定匹配（防子串误命中：裸 'uv' 会匹配 /opt/uva-tools/…，裸 'node' 会匹配任意 node 进程）
 case "${1:-all}" in
-  all)    stop_one web "$WEB_PORT" 'next-server|next dev|@pinglc/web|pnpm.*dev'
-          stop_one engine "$ENGINE_PORT" 'uvicorn|(^|/)uv( |$)' ;;
-  engine) stop_one engine "$ENGINE_PORT" 'uvicorn|(^|/)uv( |$)' ;;
-  web)    stop_one web "$WEB_PORT" 'next-server|next dev|@pinglc/web|pnpm.*dev' ;;
+  all)    stop_one web "$WEB_PORT" "$WEB_PATTERN"
+          stop_one engine "$ENGINE_PORT" "$ENGINE_PATTERN" ;;
+  engine) stop_one engine "$ENGINE_PORT" "$ENGINE_PATTERN" ;;
+  web)    stop_one web "$WEB_PORT" "$WEB_PATTERN" ;;
   status) show_status ;;
   *) echo "用法: $0 [all|engine|web|status]" >&2; exit 2 ;;
 esac

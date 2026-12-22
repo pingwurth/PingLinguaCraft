@@ -41,6 +41,9 @@ export const metadata: Metadata = {
   description: '书山万仞吾独取，不向旁人问径蹊 —— 媒体驱动的英文精听学习工具',
   applicationName: 'PingLinguaCraft',
   manifest: '/manifest.webmanifest',
+  // 站点图标（与 manifest 同源）：不声明的话浏览器会自行请求 /favicon.ico 得 404；
+  // apple：iOS「添加到主屏幕」不取 manifest 里的 SVG，单给一张 PNG
+  icons: { icon: '/icon.svg', apple: '/icon-192.png' },
 };
 
 /** 视口配置：cover 铺满刘海屏；不禁用缩放（WCAG 1.4.4——放大字幕是刚需，

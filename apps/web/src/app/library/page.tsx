@@ -40,6 +40,7 @@ import {
   type CoverTextureId,
 } from '@pinglc/core';
 import { api } from '@/lib/api';
+import { trapTabWithin } from '@/lib/focus';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Pagination } from '@/components/Pagination';
 import { SOURCE_META, subtitleStatusMeta } from '@/lib/material-meta';
@@ -112,6 +113,10 @@ export default function LibraryPage() {
   const sealComposingRef = useRef(false);
   /* Esc 取消标记：抑制随后（若浏览器派发）的 blur 误提交 */
   const sealCancelRef = useRef(false);
+  /* 立卷弹窗卡（焦点陷阱的边界；tabIndex=-1 使卡身可编程聚焦） */
+  const createCardRef = useRef<HTMLFormElement | null>(null);
+  /* 弹窗的触发元素：关闭时把焦点还给它（打开时的入焦由题名输入框的 autoFocus 负责） */
+  const openerRef = useRef<HTMLElement | null>(null);
   /* 册序编排（''=未编排：存量卷不因编辑被静默安上「卷壹」卷签与跳序） */
   const [volume, setVolume] = useState<string>('');
   const [coverFile, setCoverFile] = useState<File | null>(null);
@@ -149,6 +154,7 @@ export default function LibraryPage() {
 
   /** 打开立卷弹窗（从零开始：清编辑态与全部表单字段） */
   const openCreate = () => {
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setEditing(null);
     resetForm();
     setCreateError(null);
@@ -158,6 +164,7 @@ export default function LibraryPage() {
   /** 打开编辑弹窗（预填库中现值：题名/题记/梯级 + 封面四维；插画以库内 URL 预览） */
   const openEdit = useCallback((c: HomeCollection) => {
     const cover = parseCollectionCover(c.cover);
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setEditing(c);
     setName(c.name);
     setDescription(c.description ?? '');
@@ -343,11 +350,22 @@ export default function LibraryPage() {
     setCreateError(null);
   }, [create.isPending, update.isPending]);
 
+  /* 弹窗关闭时把焦点还给触发元素（依赖只有 creating：只在开合边界触发，不受提交态变化影响） */
+  useEffect(() => {
+    if (!creating) return;
+    return () => {
+      const target = openerRef.current;
+      if (target?.isConnected) target.focus();
+    };
+  }, [creating]);
+
   /* 立卷弹窗打开期间监听 Escape 关闭（与点遮罩 / 取消钮同一路径） */
   useEffect(() => {
     if (!creating) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeCreate();
+      // Tab 焦点陷阱：弹窗声明了 aria-modal，焦点不能落到遮罩后的侧栏 / 顶栏（共享实现）
+      trapTabWithin(createCardRef.current, e);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -766,8 +784,11 @@ export default function LibraryPage() {
                 if (e.target === e.currentTarget) closeCreate();
               }}
             >
-              {/* 弹窗卡：白纸卡 + 8px 圆角 + 轻投影；窄屏单列纵排，md 起仿设计稿左右双栏 */}
+              {/* 弹窗卡：白纸卡 + 8px 圆角 + 轻投影；窄屏单列纵排，md 起仿设计稿左右双栏；
+                  tabIndex=-1 使卡片可编程聚焦（焦点陷阱的落点） */}
               <form
+                ref={createCardRef}
+                tabIndex={-1}
                 className="grid max-h-full w-full max-w-3xl grid-cols-1 gap-5 overflow-y-auto rounded-[8px] bg-surface-container-lowest p-5 shadow-lg md:grid-cols-2 md:gap-6 md:p-6"
                 onSubmit={(e) => {
                   e.preventDefault();

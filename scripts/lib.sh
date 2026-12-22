@@ -8,6 +8,7 @@
 # procfs 校验，探测不到时返回空/真值由调用方决定后续动作。
 #
 # 用法：source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+# start.sh / stop.sh 的「是否在运行」判定一律走 service_pid（带 PID 复用防护），不要直接用 alive_pid
 
 # ---- 探测占用某端口的进程 PID（无占用输出空串）----
 # 主径 ss（Linux iproute2，仅能看到本用户监听的 pid=）；缺失或无结果时回退 lsof
@@ -42,6 +43,32 @@ pid_matches() { # $1=PID  $2=扩展正则（如 'uvicorn|next|pnpm'）
   local cmd
   cmd="$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null || true)"
   [[ -n "$cmd" && "$cmd" =~ $2 ]]
+}
+
+# ---- 服务进程特征（start.sh / stop.sh 共用的单一来源；扩展正则，锚定防子串误命中）----
+ENGINE_PATTERN='uvicorn|(^|/)uv( |$)'
+WEB_PATTERN='next-server|next dev|@pinglc/web|pnpm.*dev'
+
+# ---- 取服务的有效 PID：PID 文件在、进程存活、且命令行命中本服务特征才输出 PID ----
+# alive_pid 只做 kill -0 探活：机器重启后 PID 文件残留、PID 又被系统分给别的进程时，
+# 会把无关进程当成「已在运行」（start.sh 误报跳过、status 跟着被骗）。这里补上命令行
+# 校验：不匹配则告警并丢弃 PID 文件（不终止该进程），输出空串——调用方按「未运行」继续。
+# 告警走 stderr，不污染 $(...) 捕获；无 procfs 的平台 pid_matches 恒真，等价于 alive_pid
+# 第 4 参 keep=1：只判定、不删文件（给只读的 status 用；PID 文件由随后的 start / stop 丢弃）
+service_pid() { # $1=PID 文件路径  $2=进程特征正则  $3=服务名（告警用）  [$4=keep]
+  local pf="$1" pattern="$2" name="$3" keep="${4:-0}" p
+  p="$(alive_pid "$pf")"
+  if [[ -z "$p" ]] || pid_matches "$p" "$pattern"; then
+    echo "$p"
+    return 0
+  fi
+  if [[ "$keep" == "1" ]]; then
+    printf '[失效] %s PID 文件指向的进程（%s）命令行不匹配本服务（疑似 PID 复用）；下次 start / stop 时丢弃\n' "$name" "$p" >&2
+  else
+    printf '[失效] %s PID 文件指向的进程（%s）命令行不匹配本服务（疑似 PID 复用），丢弃 PID 文件\n' "$name" "$p" >&2
+    rm -f "$pf"
+  fi
+  echo ""
 }
 
 # ---- 进程的可读描述：PID + 命令行截断（用于端口占用告警，帮用户认出占用者）----
