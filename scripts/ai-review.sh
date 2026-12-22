@@ -273,7 +273,11 @@ fi
 # 说明：规则与排除项由 .opencodereview/rule.json 自动加载（ocr 项目级约定），
 #       审查背景见上方 bg_args（AGENTS.md，或与 OCR_BACKGROUND 合成），--audience agent 减少进度噪音。
 info "启动 ocr 审查（范围：$scope_desc；effort=$EFFORT，预算 ${TIMEOUT_MIN}min）——审查维度：简洁性/架构/复用/维护/可读性 + 项目规范..."
-if ! ${REVIEW_TO[@]+"${REVIEW_TO[@]}"} ocr review \
+# 调 ocr 本体必须剥掉钩子导出的 GIT_DIR / GIT_INDEX_FILE / GIT_WORK_TREE（与 snap_git 同理）：
+# ocr 新版在 workspace 模式会校验「能否复现当前 Git 视图」，见到这些变量即拒绝
+# （cannot reproduce the active Git view）——不剥的话 pre-commit 的 --staged 模式恒失败并降级放行
+if ! ${REVIEW_TO[@]+"${REVIEW_TO[@]}"} env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_PREFIX \
+    ocr review \
     --audience agent \
     --format json \
     ${bg_args[@]+"${bg_args[@]}"} \
@@ -283,6 +287,7 @@ if ! ${REVIEW_TO[@]+"${REVIEW_TO[@]}"} ocr review \
     ${target[@]+"${target[@]}"} >&2; then
   warn "ocr 执行失败/超时（provider 未配置或网络问题？），本次放行"
   warn "排查：ocr llm test    配置：ocr config provider"
+  warn "═══ 注意：本次提交未经 AI 审查，提交后请手动补跑 ./scripts/ai-review.sh --from <基线分支> ═══"
   exit 0
 fi
 

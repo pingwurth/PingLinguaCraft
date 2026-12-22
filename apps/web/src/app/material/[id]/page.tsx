@@ -98,8 +98,9 @@ export default function MaterialPage({
   /* 间隙期播放头订阅（0.5s 桶，仅暂停态）：激活句内或播放中都恒 -1——播放
      中落间隙的正确展示句在 activeCueIndex 跃迁那一帧已定，无需跟随，避免
      整页（含双语精读大列表）在间隙期 2Hz 重渲染；仅暂停态落间隙时以桶值
-     跟随播放头（远距 seek 后展示句的修正/恢复，见邻域守卫） */
-  const gapBucket = usePlayer((s) =>
+     跟随播放头（远距 seek 后展示句的修正/恢复，见邻域守卫）。订阅返回值
+     不读——只为触发重渲染，播放头在渲染期直接取 store 现值 */
+  usePlayer((s) =>
     s.activeCueIndex >= 0 || s.isPlaying ? -1 : Math.floor(s.currentTimeMs / 500)
   );
   // 粘滞显示句下标（当前句 tab 用，渲染期派生见下方 displayIdx）
@@ -242,7 +243,7 @@ export default function MaterialPage({
   }
 
   /* 当前句展示下标（当前句 tab 永不落空态）：激活句 → 粘滞上一句 → 落点句。
-     gapBucket 仅作暂停态间隙的重渲染触发器；播放头取当帧 store 精确值——
+     间隙期订阅仅作暂停态间隙的重渲染触发器；播放头取当帧 store 精确值——
      换材首帧（lastMaterialId 未同步）store 可能残留旧材料播放头，显式回落
      定位值，防闪一句无关句 */
   const displayIdx = displayCueIndex(
