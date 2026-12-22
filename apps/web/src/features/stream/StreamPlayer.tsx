@@ -322,10 +322,12 @@ export function StreamPlayer({ queue }: { queue: StreamQueueItem[] }) {
         ))}
       </nav>
 
-      {/* ===== 字幕瀑布（滚动主体；确定视口高度内部滚动，上下边缘渐隐遮罩） ===== */}
+      {/* ===== 字幕瀑布（滚动主体；确定视口高度内部滚动，上下边缘渐隐遮罩） =====
+          桌面高度取「60dvh」与「视口高 − 26rem」的较小值：页头 / 队列 / 控制条等固定内容约 26rem，
+          只按 60dvh 取的话 1440×900 下整页比视口高 32px，页面上会多出一条滚动条 ===== */}
       <div
         ref={waterfallRef}
-        className="relative h-[48dvh] overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:h-[60dvh] [mask-image:linear-gradient(to_bottom,transparent,black_12%,black_88%,transparent)]"
+        className="relative h-[48dvh] overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:h-[min(60dvh,calc(100dvh-26rem))] [mask-image:linear-gradient(to_bottom,transparent,black_12%,black_88%,transparent)]"
       >
         <div className="flex min-h-full flex-col justify-center gap-4 py-10">
           {(() => {
