@@ -280,8 +280,9 @@ function WordRow({
 }) {
   const [editNote, setEditNote] = useState(false);
   const [note, setNote] = useState(word.noteMd ?? '');
-  /* 已有 AI 笔记（标签 / 按钮文案 / 折叠头徽标共用一个判据） */
-  const hasAiNote = word.aiNoteStatus === 'ready';
+  /* 已有 AI 笔记（标签 / 按钮文案 / 折叠头徽标共用一个判据）：重新生成失败的行仍留有上一次
+     的笔记内容，同样算「已有」——否则徽标消失、按钮退回「生成」 */
+  const hasAiNote = word.aiNoteStatus === 'ready' || (!!word.aiNoteMd && word.aiNoteStatus !== 'pending');
   // 按钮文案走 genLabel 单源（与词源/辨析/深学卡同口径：进行中优先于已有产物）
   const noteLabel = genLabel(hasAiNote, notePending);
 

@@ -20,6 +20,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Collection, type JobDTO, type ProviderDTO } from '@/lib/api';
 import { FOCUSABLE_SELECTOR } from '@/lib/focus';
+import { SUBTITLE_MAX_BYTES, SUBTITLE_MAX_LABEL } from '@/lib/limits';
 import { progressTone } from '@/lib/format';
 import { INPUT_CLS, OUTLINE_SEAL_BTN_SM } from '@/lib/ui-classes';
 
@@ -458,7 +459,17 @@ function ImportWizard() {
           <input
             type="file"
             accept=".srt,.vtt"
-            onChange={(e) => setSubtitleFile(e.target.files?.[0] ?? null)}
+            onChange={(e) => {
+              /* 选文件时就按服务端同一上限拦一次：否则要等整份媒体传完才收到 413 */
+              const f = e.target.files?.[0] ?? null;
+              if (f && f.size > SUBTITLE_MAX_BYTES) {
+                e.target.value = '';
+                setSubtitleFile(null);
+                setNoticeError(`字幕文件超过 ${SUBTITLE_MAX_LABEL} 上限`);
+                return;
+              }
+              setSubtitleFile(f);
+            }}
             className="w-full cursor-pointer rounded-sm border border-dashed border-outline-variant/60 bg-surface-container-low px-3 py-2 text-body-sm text-on-surface outline-none focus:ring-1 focus:ring-shell-seal file:mr-3 file:cursor-pointer file:rounded-sm file:border-0 file:bg-surface-container-highest file:px-2.5 file:py-1 file:text-label-md file:text-on-surface"
           />
         </section>

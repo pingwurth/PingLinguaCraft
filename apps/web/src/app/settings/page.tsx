@@ -455,6 +455,9 @@ export default function SettingsPage() {
      只记任务 id——进度快照由下方 useQuery 轮询取权威值（此前 onSuccess 手拼
      9 字段 JobDTO 占位，1 秒后就被首次轮询整体覆盖） */
   const [modelJobId, setModelJobId] = useState<string | null>(null);
+  /* 进页回查在途任务是否已落地：回查返回前不知道有没有任务在跑，下载键先禁用（防这空档里
+     再点出一个重复任务） */
+  const [jobLookupDone, setJobLookupDone] = useState(false);
   const startDownload = useMutation({
     mutationFn: () => api<{ jobId: string }>('/api/engine/models/kokoro', { method: 'POST' }),
     onSuccess: (r) => setModelJobId(r.jobId),
@@ -503,19 +506,15 @@ export default function SettingsPage() {
      接上后下方轮询与「下载模型」键的禁用都随 modelJob 生效 */
   useEffect(() => {
     if (modelJobId) return;
-    let alive = true;
     api<{ jobs: JobDTO[] }>('/api/jobs')
       .then((r) => {
         const running = r.jobs.find(
           (j) => j.type === 'model_download' && (j.status === 'queued' || j.status === 'running')
         );
-        if (alive && running) setModelJobId(running.id);
+        if (running) setModelJobId(running.id);
       })
-      .catch(() => undefined);
-    // 卸载或已接上任务后到达的响应作废（防对已卸载组件 setState）
-    return () => {
-      alive = false;
-    };
+      .catch(() => undefined)
+      .finally(() => setJobLookupDone(true));
   }, [modelJobId]);
 
   /* 下载成功后刷新引擎能力（翻转「已就绪」徽标；按状态变更触发一次）。
@@ -1040,6 +1039,7 @@ export default function SettingsPage() {
                     type="button"
                     onClick={() => startDownload.mutate()}
                     disabled={
+                      !jobLookupDone ||
                       startDownload.isPending ||
                       modelJob.data?.status === 'queued' ||
                       modelJob.data?.status === 'running'

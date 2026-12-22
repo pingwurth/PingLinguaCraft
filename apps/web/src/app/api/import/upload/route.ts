@@ -19,16 +19,15 @@ import { getDb } from '@/lib/db';
 import { collections, materials } from '@/lib/db/schema';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
 import { materialDir, extFromMime, relMediaPath } from '@/lib/server/media';
+import { SUBTITLE_MAX_BYTES, SUBTITLE_MAX_LABEL } from '@/lib/limits';
 
 export const runtime = 'nodejs';
 
 /** 单文件上限 2GB（局域网上传，浏览器大文件用链接导入替代） */
 const MAX_SIZE = 2 * 1024 * 1024 * 1024;
-/** 字幕文件上限 5MB（srt/vtt 纯文本读入内存后交管线解析） */
-const SUBTITLE_MAX_SIZE = 5 * 1024 * 1024;
 
 /**
- * POST —— multipart: file(必), subtitle(可选 srt/vtt，上限 5MB), collectionId(必), title?
+ * POST —— multipart: file(必), subtitle(可选 srt/vtt，上限 SUBTITLE_MAX_BYTES), collectionId(必), title?
  * 超限的字幕直接 413 拒绝（不建材料行、不落媒体）
  */
 export async function POST(request: Request) {
@@ -58,8 +57,8 @@ export async function POST(request: Request) {
   }
   // 字幕超限直接拒绝（建材料行 / 落媒体之前）：此前越界静默跳过、管线转走 STT，
   // 用户以为字幕已生效
-  if (subtitle && subtitle.size > SUBTITLE_MAX_SIZE) {
-    return NextResponse.json({ error: '字幕文件超过 5MB 上限' }, { status: 413 });
+  if (subtitle && subtitle.size > SUBTITLE_MAX_BYTES) {
+    return NextResponse.json({ error: `字幕文件超过 ${SUBTITLE_MAX_LABEL} 上限` }, { status: 413 });
   }
   const db = getDb();
   const collection = db

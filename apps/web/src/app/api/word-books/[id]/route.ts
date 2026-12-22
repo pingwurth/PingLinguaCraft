@@ -7,11 +7,13 @@ import { and, eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import { wordBooks, words } from '@/lib/db/schema';
 import { parseIdParam, readJsonBody } from '@/lib/server/params';
+import { healStaleAiNotes } from '@/lib/server/stale-pending';
 
 export const runtime = 'nodejs';
 
 /**
  * GET /api/word-books/[id]?q= —— 词列表（q 可选模糊过滤）
+ * 读取时自愈悬空的「AI 笔记生成中」（任务已丢、行仍 pending；判据见 stale-pending.ts）
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -19,6 +21,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (pid === null) return NextResponse.json({ error: '参数非法' }, { status: 400 });
   const q = new URL(request.url).searchParams.get('q')?.toLowerCase() ?? '';
   const db = getDb();
+  healStaleAiNotes();
   const rows = db
     .select()
     .from(words)

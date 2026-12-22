@@ -35,17 +35,16 @@ export function normalizeWord(word: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
-/** 英文单词形态（作用于归一化后的小写词）：字母序列，内部允许撇号 / 连字符，与 extractWords 同口径 */
-const ENGLISH_WORD_RE = /^[a-z]+(?:['-][a-z]+)*$/;
-
 /**
  * 判断归一化后的词是否为有效英文单词（生词本收录等入口的校验闸）
- * normalizeWord 只做归一不做形态校验——"123"、纯符号归一后依然非空
+ * normalizeWord 只做归一不做形态校验——"123"、纯符号归一后依然非空。
+ * 判据直接复用 extractWords（WORD_RE 单一来源）：整串恰好是一个词元才算词
  * @param normalized 已归一化的词
  * @returns 形态合法返回 true
  */
 export function isEnglishWord(normalized: string): boolean {
-  return ENGLISH_WORD_RE.test(normalized);
+  const [token, ...rest] = extractWords(normalized);
+  return rest.length === 0 && token === normalized;
 }
 
 /**

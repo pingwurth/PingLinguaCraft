@@ -19,3 +19,9 @@ export const MATERIAL_PAGE_DEFAULT = 20;
 
 /** 材料集名长度上限（collections 两路由清洗闸与藏经阁立卷/编辑弹窗 maxLength 共用单源） */
 export const COLLECTION_NAME_MAX = 40;
+
+/** 字幕文件体积上限（字节）：上传导入的服务端 413 闸与导入向导选文件时的前端提示共用单源 */
+export const SUBTITLE_MAX_BYTES = 5 * 1024 * 1024;
+
+/** 字幕上限的人读文案（MB 取整；上限改动时文案同步） */
+export const SUBTITLE_MAX_LABEL = `${SUBTITLE_MAX_BYTES / 1024 / 1024}MB`;

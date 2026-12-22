@@ -891,12 +891,12 @@ async function aiNotePipeline(jobId: string, payload: { wordId: unknown }): Prom
   }
   const word = db.select().from(wordsTable).where(eq(wordsTable.id, wordId)).all()[0];
   if (!word) throw new Error('单词不存在');
-  db.update(wordsTable)
-    .set({ aiNoteStatus: 'pending', updatedAt: new Date() })
-    .where(eq(wordsTable.id, wordId))
-    .run();
-  updateJob(jobId, { progress: 0.3, message: `AI 笔记生成中（${profile.name}）…` });
   try {
+    db.update(wordsTable)
+      .set({ aiNoteStatus: 'pending', updatedAt: new Date() })
+      .where(eq(wordsTable.id, wordId))
+      .run();
+    updateJob(jobId, { progress: 0.3, message: `AI 笔记生成中（${profile.name}）…` });
     const { content } = await enginePost<{ content: string | null }>('/llm/chat', {
       profile: toEngineProfile(profile),
       system: WORD_NOTE_SYSTEM,

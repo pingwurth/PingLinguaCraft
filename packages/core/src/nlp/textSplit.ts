@@ -7,19 +7,20 @@
  *    「前一词为单字母且下一词为单字母+句点」前瞻守卫——词典要到末段句点才命中，
  *    首段须前瞻放行；仅对句点生效（? ! … 后恒为真句界）
  * 3. 小数与编号守卫（3.14、列表 "1. "）
- * 4. 全是标点 / 空白的片段不产出
- * 5. 超长句兜底切分：优先逗号/分号/冒号（半角+全角），无标点段按词边界贪心切，
+ * 4. 超长句兜底切分：优先逗号/分号/冒号（半角+全角），无标点段按词边界贪心切，
  *    病态超长单词硬切——保证输出不超过 maxChars，且切点不落在代理对中间
+ * 5. 全是标点 / 空白的片段不产出（纯标点不成句，也不并入上一句）
  *
  * Hermes 兼容：全程不用正则后行断言 lookbehind（Hermes/旧 Safari 上加载即 SyntaxError）
  */
 
 import { ABBREVIATIONS } from './abbreviations';
 
-/** 整段只由空白与标点构成（ASCII / Latin-1 常用标点、通用标点、CJK 与全角标点）；
+/** 整段只由空白与标点构成（ASCII / Latin-1 常用标点、通用标点、CJK 与全角标点；
+ *  CJK 区间只取到 U+3002 与括引号 U+3008–301F——U+3003 起夹着々〆〇与苏州码，不是标点）；
  *  不用 \p{P}——core 须能被 Hermes 直接消费，Unicode 属性转义的兼容性不在既有保证内 */
 const PUNCT_ONLY_RE =
-  /^[\s\u0021-\u002F\u003A-\u0040\u005B-\u0060\u007B-\u007E\u00A1\u00AB\u00B7\u00BB\u00BF\u2000-\u206F\u3000-\u303F\uFE10-\uFE1F\uFE30-\uFE4F\uFE50-\uFE6B\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65]*$/;
+  /^[\s\u0021-\u002F\u003A-\u0040\u005B-\u0060\u007B-\u007E\u00A1\u00AB\u00B7\u00BB\u00BF\u2000-\u206F\u3000-\u3002\u3008-\u301F\uFE10-\uFE1F\uFE30-\uFE4F\uFE50-\uFE6B\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65]*$/;
 
 /** 分句可配置参数 */
 export interface TextSplitOptions {
@@ -115,7 +116,8 @@ export function splitSentences(text: string, opts: TextSplitOptions = {}): strin
     }
     // 段落剩余内容（无句末标点的段）
     const rest = buf.trim();
-    if (rest) {
+    // 段尾只剩标点 / 分隔线（***、---、———）：不成句，也不并进上一句
+    if (rest && !PUNCT_ONLY_RE.test(rest)) {
       // 仅「真正的孤词碎片」并入上一句：含「字母+句界标点」（如 "A. red"、
       // "U.S."）的碎片像独立成句的单位，回并会把已切开的句界吞回去；数字后
       // 的小数点（"3.5"、"1.2.3"）不是句界，照常并入

@@ -3,17 +3,15 @@
  */
 
 import { NextResponse } from 'next/server';
-import { and, desc, eq, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { getDb } from '@/lib/db';
 import { cues, favoriteCategories, favorites, materials } from '@/lib/db/schema';
 import { favoriteSnapshotOf } from '@/lib/server/favorites';
 import { readJsonBody } from '@/lib/server/params';
+import { healStaleFavoriteAnalysis } from '@/lib/server/stale-pending';
 
 export const runtime = 'nodejs';
-
-/** 解析任务的合理时长上限（毫秒）：pending 超过它仍无结果即判失败（真实任务几秒到几十秒） */
-const ANALYSIS_PENDING_MAX_MS = 10 * 60 * 1000;
 
 /**
  * GET /api/favorites?categoryId= —— 收藏列表（带原句、出处材料、分类）
@@ -22,12 +20,8 @@ export async function GET(request: Request) {
   const categoryId = new URL(request.url).searchParams.get('categoryId');
   const db = getDb();
   // 读取时自愈：「失败落 failed」是后补的，此前卡在 pending 的存量收藏没人改写——收藏页
-  // 按 pending 轮询、解析键按 pending 禁用，会永久死锁。超时仍 pending 的一律按失败落库
-  // （文本快照不动，之后可手动重新生成）
-  db.update(favorites)
-    .set({ aiAnalysisStatus: 'failed', updatedAt: new Date() })
-    .where(and(eq(favorites.aiAnalysisStatus, 'pending'), lt(favorites.updatedAt, new Date(Date.now() - ANALYSIS_PENDING_MAX_MS))))
-    .run();
+  // 按 pending 轮询、解析键按 pending 禁用，会永久死锁（判据与单词 AI 笔记共用单源）
+  healStaleFavoriteAnalysis();
   // live 优先、快照兜底：cue 存活时文本跟随工坊纠错实时变化；cue 消亡
   // （重 STT/重导入的删旧插新、单句删除）后 cueId 置空，文本走收藏时快照
   const mLive = alias(materials, 'm_live');

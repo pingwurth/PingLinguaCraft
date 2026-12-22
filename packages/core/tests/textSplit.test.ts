@@ -11,6 +11,9 @@ describe('纯文本分句', () => {
   it('纯标点片段不成句（文本导入的「未切出有效句子」闸依赖此行为）', () => {
     expect(splitSentences('!!! ???')).toEqual([]);
     expect(splitSentences('Hello! !!! 42.')).toEqual(['Hello!', '42.']);
+    // 段尾分隔线不成句，也不并进上一句；非 ASCII 文字（中日韩 / 苏州码）照常产出
+    expect(splitSentences('Hello world.\n***')).toEqual(['Hello world.']);
+    expect(splitSentences('---\nこんにちは。')).toEqual(['こんにちは。']);
   });
 
   it('句末标点 + 大写开头断句，段落边界必断', () => {
