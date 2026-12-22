@@ -299,9 +299,13 @@ function ImportWizard() {
   const submitError = upload.error ?? link.error ?? textImport.error ?? createCollection.error;
   const errMsg = submitError instanceof Error ? submitError.message : noticeError;
 
+  /* 卷列表还没到位（或装载失败）时深链 id 无从校验：先按不可提交处理，免得抢在列表前发出必 404 的请求 */
+  const collectionUnverified = collectionId > 0 && !collections.isSuccess;
+
   const canSubmit =
     collectionId > 0 &&
     !collectionMissing &&
+    !collectionUnverified &&
     !pending &&
     (kind === 'file' ? !!file : kind === 'link' ? /^https?:\/\//.test(linkUrl.trim()) : text.trim().length > 10);
 
@@ -470,6 +474,8 @@ function ImportWizard() {
                 return;
               }
               setSubtitleFile(f);
+              // 换成合法字幕后清掉上一次的超限提示（否则提示一直挂到离开页面）
+              setNoticeError(null);
             }}
             className="w-full cursor-pointer rounded-sm border border-dashed border-outline-variant/60 bg-surface-container-low px-3 py-2 text-body-sm text-on-surface outline-none focus:ring-1 focus:ring-shell-seal file:mr-3 file:cursor-pointer file:rounded-sm file:border-0 file:bg-surface-container-highest file:px-2.5 file:py-1 file:text-label-md file:text-on-surface"
           />
