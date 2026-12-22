@@ -123,7 +123,8 @@ export default function FavoritesPage() {
       /* 装载中 */
       <p className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</p>
     );
-    if (list.isError) return (
+    // 判据是「没有数据」：有解析在跑时本查询每 2.5s 轮询，偶发一次失败不能把已到手的藏句冲掉
+    if (list.isError && !list.data) return (
       /* 装载失败（失败 ≠ 尚无藏句） */
       <p className="py-16 text-center text-body-sm text-destructive">
         {failText('句藏装载', list.error)}

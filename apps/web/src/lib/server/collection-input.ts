@@ -7,7 +7,7 @@
  * 输入两端行为漂移。
  */
 
-import { COLLECTION_NAME_MAX } from '@/lib/limits';
+import { charCount, COLLECTION_NAME_MAX } from '@/lib/limits';
 import { CEFR_LEVEL_SET } from '@/lib/cefr';
 
 /** 清洗结果：patch 仅含请求体出现的字段（PATCH 语义：未出现不动；
@@ -37,7 +37,7 @@ export function cleanCollectionTextFields(body: Record<string, unknown>): Cleane
     if (typeof body.name === 'string') {
       const name = body.name.trim();
       if (!name) nameInvalid = true;
-      else if (Array.from(name).length > COLLECTION_NAME_MAX) nameTooLong = true;
+      else if (charCount(name) > COLLECTION_NAME_MAX) nameTooLong = true;
       else patch.name = name;
     } else if (body.name !== null) {
       typeInvalid = true;

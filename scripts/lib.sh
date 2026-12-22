@@ -57,7 +57,13 @@ WEB_PATTERN='next-server|next dev|@pinglc/web|pnpm.*dev'
 # 第 4 参 keep=1：只判定、不删文件（给只读的 status 用；PID 文件由随后的 start / stop 丢弃）
 service_pid() { # $1=PID 文件路径  $2=进程特征正则  $3=服务名（告警用）  [$4=keep]
   local pf="$1" pattern="$2" name="$3" keep="${4:-0}" p
-  p="$(alive_pid "$pf")"
+  if [[ "$keep" == "1" ]]; then
+    # 只读路径：文件不在 / 内容非法 / 进程已死都只输出空串，不删文件（alive_pid 会删）
+    p="$(cat "$pf" 2>/dev/null | tr -d '[:space:]' || true)"
+    [[ "$p" =~ ^[1-9][0-9]*$ ]] && kill -0 "$p" 2>/dev/null || p=""
+  else
+    p="$(alive_pid "$pf")"
+  fi
   if [[ -z "$p" ]] || pid_matches "$p" "$pattern"; then
     echo "$p"
     return 0

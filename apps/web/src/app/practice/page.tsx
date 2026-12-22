@@ -124,7 +124,8 @@ export default function PracticePage() {
       /* 装载中 */
       <p className="py-12 text-center text-body-sm text-on-surface-variant">装载中…</p>
     );
-    if (recent.isError) return (
+    // 判据是「没有数据」：到手后的后台重取失败也会置 isError，那时缓存还在、照常可练
+    if (recent.isError && !recent.data) return (
       /* 装载失败（失败 ≠ 空） */
       <p className="py-12 text-center text-body-sm text-destructive">
         可练习材料装载失败：{recent.error.message}
@@ -182,8 +183,8 @@ export default function PracticePage() {
       /* 装载中（材料列表在途时错题查询尚未启用，同样走这里，不留一片空白） */
       <p className="p-3 text-center text-body-sm text-on-surface-variant">错题装载中…</p>
     );
-    if (recentWrong.isError) return (
-      /* 装载失败 */
+    if (recentWrong.isError && !recentWrong.data) return (
+      /* 装载失败（同样只在没有缓存时接管） */
       <p className="p-3 text-center text-body-sm text-destructive">
         错题装载失败：{recentWrong.error.message}
       </p>

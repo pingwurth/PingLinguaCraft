@@ -3,7 +3,7 @@
  *
  * 支持 HTTP Range 请求（206 Partial Content）——视频拖动进度条/移动端 seek 的硬前提。
  * Node 运行时 + fs.createReadStream 直读 ~/.pinglc/media 下的文件，
- * 显式设置 Accept-Ranges / Content-Range / Content-Length 头。
+ * 显式设置 Accept-Ranges / Content-Range 头（Content-Length 设了也到不了客户端，见下方「响应头说明」）。
  *
  * Range 语义遵循 RFC 9110（解析器在 @pinglc/core 的 media/range.ts，带表驱动测试）：
  * - 语法非法 / 多区间 / 倒置区间 → 忽略 Range，回 200 全量（而非 416，浏览器视 416 为致命）
@@ -36,11 +36,10 @@ export const runtime = 'nodejs';
 /**
  * 构造 200 全量流式响应（无 Range 或 Range 语法非法时）
  * @param filePath 文件绝对路径
- * @param size     文件总大小
  * @param mime     媒体 MIME 类型
  * @returns 200 Response（流式）
  */
-function fullResponse(filePath: string, size: number, mime: string): Response {
+function fullResponse(filePath: string, mime: string): Response {
   const stream = Readable.toWeb(createReadStream(filePath)) as ReadableStream;
   return new Response(stream, {
     status: 200,
@@ -113,13 +112,13 @@ export async function GET(
 
   // 无 Range 头：200 全量流式响应
   if (!rangeHeader) {
-    return fullResponse(filePath, size, mime);
+    return fullResponse(filePath, mime);
   }
 
   const range = parseRange(rangeHeader, size);
   // 语法非法 → 按 RFC 9110 忽略 Range，回 200 全量（而非 416，浏览器把媒体的 416 视为致命）
   if (range.kind === 'invalid') {
-    return fullResponse(filePath, size, mime);
+    return fullResponse(filePath, mime);
   }
   // 语法合法但不可满足 → 416 并告知可请求范围；同样声明 Accept-Ranges
   // （RFC 9110 建议：缓存的 416 若缺此头，客户端可能放弃后续 Range 重试）

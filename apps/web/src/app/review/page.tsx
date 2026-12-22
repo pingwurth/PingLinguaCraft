@@ -205,6 +205,7 @@ export default function ReviewPage() {
                 href={`/manual?wordId=${item.wordId}`}
                 target="_blank"
                 rel="noopener"
+                prefetch={false}
                 aria-label={`研习手册深研 ${item.displayForm}`}
                 title="研习手册深研"
                 className="flex size-9 items-center justify-center rounded-sm bg-surface-container text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"

@@ -26,5 +26,16 @@ export const SUBTITLE_MAX_BYTES = 5 * 1024 * 1024;
 /** 字幕超限提示（服务端 413 文案与导入向导选文件时的前端提示共用同一句；上限改动时文案同步） */
 export const SUBTITLE_MAX_ERROR = `字幕文件超过 ${SUBTITLE_MAX_BYTES / 1024 / 1024}MB 上限`;
 
+/**
+ * 字符长度按 Unicode 码点计（名称类长度闸的服务端口径）：String.length 数的是 UTF-16 码元，
+ * emoji 等非 BMP 字符会被算双倍。输入框的 maxLength 按 HTML 规范也是数码元——比服务端更严，
+ * 属可接受的不对称（前端只是提前拦，不放宽）
+ * @param s 待计字符串
+ * @returns 码点数
+ */
+export function charCount(s: string): number {
+  return Array.from(s).length;
+}
+
 /** 句藏分类名长度上限（favorite-categories 创建闸与句藏新建分类输入框 maxLength 共用单源） */
 export const CATEGORY_NAME_MAX = 30;

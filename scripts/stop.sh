@@ -48,9 +48,10 @@ stop_one() {
   # 回退：PID 文件不在，但端口仍被占用——校验进程特征后终止
   # 安全约束：监听端口的往往是组长派生的子 / 孙进程（start.sh 拉起的服务：
   # pnpm → next dev → next-server、uv run → uvicorn，组长才是本服务进程链的根），
-  # 所以判「监听者所在进程组的组长命令行命中本服务特征」——命中才整组终止；组长不命中
-  # （例如在终端里手动起的服务，组长是终端 shell）才退回只杀监听者单进程，
-  # 负 PID 组杀会波及终端会话
+  # 所以判「监听者所在进程组的组长命令行命中本服务特征」——命中才整组终止（终端里手动
+  # `pnpm dev` 起的作业，组长就是 pnpm 本身，整组终止只波及该作业，碰不到终端 shell）；
+  # 组长不命中（例如手动 `next start`：组长是 next 的 node 进程，命令行不含本服务特征）
+  # 才退回只杀监听者单进程——那时负 PID 组杀才可能波及终端会话
   local holder leader
   holder="$(port_pid "$port")"
   if [[ -n "$holder" ]]; then
@@ -84,9 +85,11 @@ stop_one() {
 
 # ---- 查看运行状态 ----
 show_status() {
-  local name port pattern pid
-  for spec in "engine $ENGINE_PORT $ENGINE_PATTERN" "web $WEB_PORT $WEB_PATTERN"; do
-    read -r name port pattern <<<"$spec"
+  # 特征正则含空格，不能用空格分隔的字符串传（read 会把它截断）：三个数组按下标对齐
+  local name port pattern pid i
+  local -a names=(engine web) ports=("$ENGINE_PORT" "$WEB_PORT") patterns=("$ENGINE_PATTERN" "$WEB_PATTERN")
+  for i in 0 1; do
+    name="${names[i]}"; port="${ports[i]}"; pattern="${patterns[i]}"
     # 与 start.sh 同一判据：PID 被复用的残留文件不再显示成「运行中」；status 只读，不删 PID 文件
     pid="$(service_pid "$RUN_DIR/$name.pid" "$pattern" "$name" 1)"
     if [[ -n "$pid" ]]; then

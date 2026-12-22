@@ -133,11 +133,14 @@ export function TopBar() {
    * @param e 输入框键盘事件
    */
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // 方向键同时负责重开面板：Esc 收起后词还在，此时按 ↓ 若不重开，游标移动与跟视滚动都落在未渲染的选项上
     if (e.key === 'ArrowDown') {
       e.preventDefault();
+      setOpen(true);
       setActive((i) => Math.min(i + 1, hits.length - 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      setOpen(true);
       setActive((i) => Math.max(i - 1, -1));
     } else if (e.key === 'Enter') {
       /* 空词不跳（判 raw 而非 q）：reset 后 hits 因 keepPreviousData 仍挂着

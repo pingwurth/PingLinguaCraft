@@ -287,6 +287,8 @@ export default function SettingsPage() {
     queryFn: () => api<EngineInfo>('/api/engine'),
     refetchInterval: 15000,
   });
+  /* 引擎状态呈现（状态点 + 文案）：查表一次，两处呈现共用 */
+  const engineMeta = ENGINE_STATUS_META[engineStatusOf(engine)];
 
   /* 档案列表 */
   const providers = useQuery({
@@ -976,13 +978,13 @@ export default function SettingsPage() {
             {/* 状态点（在线竹青 / 离线破红 / 查询失败与查询中为中性灰） */}
             <span
               aria-hidden
-              className={`inline-block size-2.5 rounded-full ${ENGINE_STATUS_META[engineStatusOf(engine)].cardDot}`}
+              className={`inline-block size-2.5 rounded-full ${engineMeta.cardDot}`}
             />
             {/* 卡片标题 */}
             <h3 className="text-title-sm text-on-surface">本地 AI 引擎（127.0.0.1:8765）</h3>
             {/* 状态文案 */}
             <span className="ml-auto text-label-md text-on-surface-variant">
-              {ENGINE_STATUS_META[engineStatusOf(engine)].card}
+              {engineMeta.card}
             </span>
           </div>
           {/* 引擎状态查询失败（失败态与「未启动」分开呈现） */}
