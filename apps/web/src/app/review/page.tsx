@@ -198,10 +198,13 @@ export default function ReviewPage() {
             <span className="rounded-sm bg-surface-container px-2.5 py-1 text-label-md tabular-nums text-on-surface-variant">
               {Math.min(index, items.length)} / {items.length}
             </span>
-            {/* 手册深研入口（有当前词时出现） */}
+            {/* 手册深研入口（有当前词时出现）。新标签页打开：同标签页跳走会让复习页卸载，
+                本轮未提交的作答丢失 */}
             {item && (
               <Link
                 href={`/manual?wordId=${item.wordId}`}
+                target="_blank"
+                rel="noopener"
                 aria-label={`研习手册深研 ${item.displayForm}`}
                 title="研习手册深研"
                 className="flex size-9 items-center justify-center rounded-sm bg-surface-container text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"

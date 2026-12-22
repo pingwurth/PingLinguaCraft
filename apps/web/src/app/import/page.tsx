@@ -20,7 +20,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Collection, type JobDTO, type ProviderDTO } from '@/lib/api';
 import { FOCUSABLE_SELECTOR } from '@/lib/focus';
-import { SUBTITLE_MAX_BYTES, SUBTITLE_MAX_ERROR } from '@/lib/limits';
+import { COLLECTION_NAME_MAX, SUBTITLE_MAX_BYTES, SUBTITLE_MAX_ERROR } from '@/lib/limits';
 import { progressTone } from '@/lib/format';
 import { INPUT_CLS, OUTLINE_SEAL_BTN_SM } from '@/lib/ui-classes';
 
@@ -249,7 +249,7 @@ function ImportWizard() {
       return api<{ materialId: number; jobId: string }>('/api/import/link', {
         method: 'POST',
         body: JSON.stringify({
-          url: linkUrl,
+          url: linkUrl.trim(), // 与服务端 url.trim() 校验同口径：首尾空白不算非法链接
           collectionId,
           wantVideo,
           translateEnabled: translateOn,
@@ -303,7 +303,7 @@ function ImportWizard() {
     collectionId > 0 &&
     !collectionMissing &&
     !pending &&
-    (kind === 'file' ? !!file : kind === 'link' ? /^https?:\/\//.test(linkUrl) : text.trim().length > 10);
+    (kind === 'file' ? !!file : kind === 'link' ? /^https?:\/\//.test(linkUrl.trim()) : text.trim().length > 10);
 
   /* 任务进度百分比（展示派生：0~1 → 0~100 整数，供进度条 tone 与宽度共用） */
   const jobPct = Math.round((job.data?.job.progress ?? 0) * 100);
@@ -349,7 +349,7 @@ function ImportWizard() {
                   : 'hover:text-on-surface'
               }`}
             >
-              <span className="material-symbols-outlined text-[18px]">{TAB_META[key].icon}</span>
+              <span aria-hidden="true" className="material-symbols-outlined text-[18px]">{TAB_META[key].icon}</span>
               {TAB_META[key].label}
             </button>
           ))}
@@ -384,6 +384,7 @@ function ImportWizard() {
               value={newCollection}
               onChange={(e) => setNewCollection(e.target.value)}
               placeholder="或输入新卷名快速立卷"
+              maxLength={COLLECTION_NAME_MAX}
               className={`flex-1 px-3 py-2 text-body-sm ${INPUT_CLS}`}
             />
             <button

@@ -26,6 +26,13 @@ import { parseIdParam } from '@/lib/server/params';
 /** 强制 Node 运行时（默认即 Node，显式声明防止意外边缘化） */
 export const runtime = 'nodejs';
 
+/* 响应头说明（首轮测试 D-095）：本路由不设 Content-Length——设了也不会到达客户端。
+ * Next 转发 Route Handler 的响应时一律剥除 content-length / content-encoding /
+ * transfer-encoding 并改为流式分块传输（next/dist/server/send-response.js 的
+ * FORBIDDEN_HEADERS），所以全量响应是 chunked、206 只有 Content-Range、HEAD 两者皆无。
+ * 文件总大小由 206 的 Content-Range 暴露；媒体元素靠 `Range: bytes=0-` 取得时长。
+ * 要恢复该头只能绕开 Next 直出媒体流，暂不做。 */
+
 /**
  * 构造 200 全量流式响应（无 Range 或 Range 语法非法时）
  * @param filePath 文件绝对路径
@@ -39,7 +46,6 @@ function fullResponse(filePath: string, size: number, mime: string): Response {
     status: 200,
     headers: {
       'Content-Type': mime,
-      'Content-Length': String(size),
       'Accept-Ranges': 'bytes',
       // 单用户局域网场景：同源播放允许
       'Cache-Control': 'private, max-age=3600',
@@ -131,7 +137,6 @@ export async function GET(
     status: 206,
     headers: {
       'Content-Type': mime,
-      'Content-Length': String(end - start + 1),
       'Content-Range': `bytes ${start}-${end}/${size}`,
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'private, max-age=3600',

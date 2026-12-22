@@ -233,7 +233,7 @@ export function ShadowingTab({ cues }: { cues: CueDTO[] }) {
       </section>
 
       <p className="text-label-sm leading-relaxed text-on-surface-variant">
-        跟读评分（发音对齐打分）将在 M3 里程碑随闯关模式一起交付。
+        录音只保存在本机，可回放对比；需要发音打分请到闯关的「跟读评分」或「影子跟读」。
       </p>
 
       {/* 删除录音确认（共享确认弹窗；进行中封路，失败就地展示） */}
