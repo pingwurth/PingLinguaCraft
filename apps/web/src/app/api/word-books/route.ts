@@ -11,7 +11,9 @@ import { readJsonBody } from '@/lib/server/params';
 export const runtime = 'nodejs';
 
 /**
- * GET /api/word-books —— 生词本列表（每本含词数与待复习数）
+ * GET /api/word-books —— 生词本列表（每本含词数）
+ * 词数与 /api/collections 的材料数同口径：leftJoin 后分组聚合。此前写成 sql 模板里的
+ * 关联子查询，列名不带表限定被内层 words 捕获，词数恒为 0
  */
 export async function GET() {
   const db = getDb();
@@ -21,12 +23,13 @@ export async function GET() {
       name: wordBooks.name,
       description: wordBooks.description,
       createdAt: wordBooks.createdAt,
-      wordCount: sql<number>`(
-        SELECT count(*) FROM ${words} WHERE ${words.wordBookId} = ${wordBooks.id}
-      )`,
+      /* 本内词条数（无词为 0） */
+      wordCount: sql<number>`count(${words.id})`,
     })
     .from(wordBooks)
+    .leftJoin(words, eq(words.wordBookId, wordBooks.id))
     .where(eq(wordBooks.userId, 1))
+    .groupBy(wordBooks.id)
     .orderBy(wordBooks.sortOrder, wordBooks.id)
     .all();
   return NextResponse.json({ books: rows });

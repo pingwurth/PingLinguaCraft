@@ -24,9 +24,12 @@ export const runtime = 'nodejs';
 
 /** 单文件上限 2GB（局域网上传，浏览器大文件用链接导入替代） */
 const MAX_SIZE = 2 * 1024 * 1024 * 1024;
+/** 字幕文件上限 5MB（srt/vtt 纯文本读入内存后交管线解析） */
+const SUBTITLE_MAX_SIZE = 5 * 1024 * 1024;
 
 /**
- * POST —— multipart: file(必), subtitle(可选 srt/vtt), collectionId(必), title?
+ * POST —— multipart: file(必), subtitle(可选 srt/vtt，上限 5MB), collectionId(必), title?
+ * 超限的字幕直接 413 拒绝（不建材料行、不落媒体）
  */
 export async function POST(request: Request) {
   // 前置体积闸（Content-Length 含 multipart 开销，放 1MiB 余量）：在 formData
@@ -52,6 +55,11 @@ export async function POST(request: Request) {
   }
   if (file.size > MAX_SIZE) {
     return NextResponse.json({ error: '文件超过 2GB，请改用链接导入' }, { status: 413 });
+  }
+  // 字幕超限直接拒绝（建材料行 / 落媒体之前）：此前越界静默跳过、管线转走 STT，
+  // 用户以为字幕已生效
+  if (subtitle && subtitle.size > SUBTITLE_MAX_SIZE) {
+    return NextResponse.json({ error: '字幕文件超过 5MB 上限' }, { status: 413 });
   }
   const db = getDb();
   const collection = db
@@ -105,7 +113,7 @@ export async function POST(request: Request) {
 
   // 可选字幕文件读入（管线里解析落库，免 STT）
   let subtitleText: string | undefined;
-  if (subtitle && subtitle.size > 0 && subtitle.size < 5 * 1024 * 1024) {
+  if (subtitle && subtitle.size > 0) {
     subtitleText = await subtitle.text();
   }
 

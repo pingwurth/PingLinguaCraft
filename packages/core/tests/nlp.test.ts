@@ -5,7 +5,7 @@
  * 分句：句末标点启发、缩写词典、小数/编号守卫、词数/时长上限、padding 与相邻钳制。
  */
 import { describe, expect, it } from 'vitest';
-import { extractWords, normalizeWord, uniqueWordCount } from '../src/nlp/tokenize';
+import { extractWords, isEnglishWord, normalizeWord, uniqueWordCount } from '../src/nlp/tokenize';
 import { segmentWords } from '../src/nlp/sentences';
 import type { WordTiming } from '../src/types';
 
@@ -22,6 +22,13 @@ describe('分词', () => {
   it('归一化：小写 + 弯撇号转直撇号', () => {
     expect(normalizeWord('Don’t')).toBe("don't");
     expect(normalizeWord('Well-Known')).toBe('well-known');
+  });
+  it('有效英文单词判定：数字 / 纯符号 / 含空白的不算词', () => {
+    expect(isEnglishWord(normalizeWord("Don't"))).toBe(true);
+    expect(isEnglishWord(normalizeWord('Well-Known'))).toBe(true);
+    expect(isEnglishWord(normalizeWord('123'))).toBe(false);
+    expect(isEnglishWord(normalizeWord('???'))).toBe(false);
+    expect(isEnglishWord(normalizeWord('a b'))).toBe(false);
   });
   it('去重统计（大小写/撇号形态归一）', () => {
     expect(uniqueWordCount("The the THE don't don’t")).toBe(2);

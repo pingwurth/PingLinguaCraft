@@ -60,11 +60,13 @@ export default function WordsPage() {
   const bookList = books.data?.books ?? [];
   const current = activeBook ?? bookList[0]?.id ?? null;
 
-  /* 当前词本的词表 */
+  /* 当前词本的词表（有 AI 笔记在途时轮询，任务落定后行状态随之刷新） */
   const words = useQuery({
     queryKey: ['words', current],
     queryFn: () => api<{ words: WordDTO[] }>(`/api/word-books/${current}`),
     enabled: !!current,
+    refetchInterval: (q) =>
+      (q.state.data?.words ?? []).some((w) => w.aiNoteStatus === 'pending') ? 2500 : false,
   });
 
   /* 建词本 */
@@ -129,8 +131,9 @@ export default function WordsPage() {
             onToggle={() => setExpanded(expanded === w.id ? null : w.id)}
             onGenNote={() => genNote.mutate(w.id)}
             // 以 mutation 自身的 variables（发起时的 wordId）判行，而非
-            // 当前端开行——A 生成中收起转开 B 时，B 不会误显「生成中」
-            notePending={genNote.isPending && genNote.variables === w.id}
+            // 当前端开行——A 生成中收起转开 B 时，B 不会误显「生成中」；
+            // 服务端已落 pending 的行（在途时重进页面）同样禁用，防重复建任务
+            notePending={w.aiNoteStatus === 'pending' || (genNote.isPending && genNote.variables === w.id)}
             noteError={genNote.isError && genNote.variables === w.id ? errMsg(genNote.error) : null}
             onSaved={() => void words.refetch()}
           />
@@ -269,7 +272,7 @@ function WordRow({
   expanded: boolean;
   onToggle: () => void;
   onGenNote: () => void;
-  /** AI 笔记生成中（父级 mutation 状态下发，驱动按钮禁用与文案） */
+  /** AI 笔记生成中（本页 mutation 在途，或服务端 aiNoteStatus=pending；驱动按钮禁用与文案） */
   notePending: boolean;
   /** AI 笔记生成失败信息（null=无失败） */
   noteError: string | null;
@@ -528,6 +531,10 @@ function WordRow({
               <p role="alert" className="mb-1.5 text-label-md text-destructive">
                 生成失败：{noteError}
               </p>
+            )}
+            {/* 上次生成失败且本页没有更新的失败信息：留痕说明（可重新生成） */}
+            {word.aiNoteStatus === 'failed' && !noteError && (
+              <p className="mb-1.5 text-body-sm text-destructive">上次生成失败，可重新生成</p>
             )}
             {word.aiNoteStatus === 'pending' ? (
               /* 生成中（任务在途，可留在此页等或稍后回看） */

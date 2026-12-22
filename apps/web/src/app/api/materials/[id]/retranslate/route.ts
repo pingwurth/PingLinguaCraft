@@ -5,7 +5,7 @@
 
 import { NextResponse } from 'next/server';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
-import { parseIdParam } from '@/lib/server/params';
+import { materialNotFound, parseIdParam } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
@@ -16,6 +16,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   const pid = parseIdParam(id);
   if (pid === null) return NextResponse.json({ error: '参数非法' }, { status: 400 });
+  // 建任务前确认材料存在且未软删（jobs.material_id 外键：不存在的 id 此前撞外键抛 500）
+  const notFound = materialNotFound(pid);
+  if (notFound) return notFound;
   const body = (await request.json().catch(() => ({}))) as {
     force?: boolean;
     translateProfileId?: number;

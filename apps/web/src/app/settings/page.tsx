@@ -498,6 +498,26 @@ export default function SettingsPage() {
     },
   });
 
+  /* 进页回查在途下载任务：任务 id 只是组件态，刷新即丢——服务端任务行还在，不接上
+     就看不到进度，还能再点出第二个任务。GET /api/jobs 返回全部活跃（queued/running）任务；
+     接上后下方轮询与「下载模型」键的禁用都随 modelJob 生效 */
+  useEffect(() => {
+    if (modelJobId) return;
+    let alive = true;
+    api<{ jobs: JobDTO[] }>('/api/jobs')
+      .then((r) => {
+        const running = r.jobs.find(
+          (j) => j.type === 'model_download' && (j.status === 'queued' || j.status === 'running')
+        );
+        if (alive && running) setModelJobId(running.id);
+      })
+      .catch(() => undefined);
+    // 卸载或已接上任务后到达的响应作废（防对已卸载组件 setState）
+    return () => {
+      alive = false;
+    };
+  }, [modelJobId]);
+
   /* 下载成功后刷新引擎能力（翻转「已就绪」徽标；按状态变更触发一次）。
      依赖只挂 refetch（react-query 引用稳定）——挂整个 engine 结果对象会随
      isFetching 每次翻转拿到新引用：succeeded 后 refetch → isFetching 翻转 →

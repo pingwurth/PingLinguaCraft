@@ -63,6 +63,10 @@ TIMEOUT_MIN="${OCR_TIMEOUT_MIN:-10}"  # ocr 并发任务预算（分钟，可用
 # WALL_CLOCK 延后到参数解析之后再算：--from 里程碑模式会按模式放宽 TIMEOUT_MIN（见参数解析处）
 ARCHIVE_DIR="${OCR_ARCHIVE_DIR:-$HOME/.pinglc/reviews}"  # HTML 报告归档目录（遵循「一切用户数据在 ~/.pinglc/」约定）
 ARCHIVE_KEEP="${OCR_ARCHIVE_KEEP:-50}"  # 归档保留份数，超出删最旧
+# 钩子环境变量剥离清单（单一来源）：pre-commit 会导出 GIT_DIR / GIT_INDEX_FILE / GIT_WORK_TREE，
+# 它们优先级高于 git -C，ocr 又会校验「能否复现当前 Git 视图」——凡调快照仓库的 git 与
+# ocr 本体一律套这层包装；对用户仓库的调用（archive / checkout-index / diff）不套
+clean_git_env=(env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_PREFIX)
 
 # ---- 状态输出 ----
 info() { printf '\033[1;34m[AI审]\033[0m %s\n' "$*"; }
@@ -131,7 +135,7 @@ build_staged_snapshot() { # $1=快照目录
   # worktree 调用时），它们优先级高于 -C——不剥离的话快照仓库操作会落回用户
   # 仓库、污染正在进行的提交所用的临时 index。仅快照仓库侧的调用走该包装；
   # 下方对用户仓库的调用（archive / checkout-index / diff）必须保留原环境
-  local -a snap_git=(env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_PREFIX git)
+  local -a snap_git=("${clean_git_env[@]}" git)
   # 1) HEAD 树展开为基线（内容取自 git 对象库，不经 shell 展开，路径安全）
   git archive HEAD | tar -x -C "$snap" || return 1
   # 2) 快照目录成为一次性仓库，基线先行提交（跳过钩子/签名，匿名作者）
@@ -273,11 +277,10 @@ fi
 # 说明：规则与排除项由 .opencodereview/rule.json 自动加载（ocr 项目级约定），
 #       审查背景见上方 bg_args（AGENTS.md，或与 OCR_BACKGROUND 合成），--audience agent 减少进度噪音。
 info "启动 ocr 审查（范围：$scope_desc；effort=$EFFORT，预算 ${TIMEOUT_MIN}min）——审查维度：简洁性/架构/复用/维护/可读性 + 项目规范..."
-# 调 ocr 本体必须剥掉钩子导出的 GIT_DIR / GIT_INDEX_FILE / GIT_WORK_TREE（与 snap_git 同理）：
+# 调 ocr 本体必须剥掉钩子导出的 GIT_* 变量（clean_git_env，单一来源）：
 # ocr 新版在 workspace 模式会校验「能否复现当前 Git 视图」，见到这些变量即拒绝
 # （cannot reproduce the active Git view）——不剥的话 pre-commit 的 --staged 模式恒失败并降级放行
-if ! ${REVIEW_TO[@]+"${REVIEW_TO[@]}"} env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_PREFIX \
-    ocr review \
+if ! ${REVIEW_TO[@]+"${REVIEW_TO[@]}"} "${clean_git_env[@]}" ocr review \
     --audience agent \
     --format json \
     ${bg_args[@]+"${bg_args[@]}"} \
@@ -301,7 +304,7 @@ if session_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))
   else
     # 文件名带 PID 防同秒碰撞（批量提交时两次审查落在同一秒会互相截断）
     archive_path="$ARCHIVE_DIR/$(date +%Y%m%d-%H%M%S)-$$${archive_tag}.html"
-    if ${EXPORT_TO[@]+"${EXPORT_TO[@]}"} ocr session export "$session_id" >"$archive_path" 2>/dev/null; then
+    if ${EXPORT_TO[@]+"${EXPORT_TO[@]}"} "${clean_git_env[@]}" ocr session export "$session_id" >"$archive_path" 2>/dev/null; then
       # 按修改时间保留最近 ARCHIVE_KEEP 份，删除更旧归档（|| true 防空目录 glob 失败触发 set -e）
       ls -1t "$ARCHIVE_DIR"/*.html 2>/dev/null | tail -n +"$((ARCHIVE_KEEP + 1))" | while read -r f; do rm -f "$f"; done || true
     else

@@ -3,7 +3,7 @@
  */
 
 import { NextResponse } from 'next/server';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { coverSortOrderRank, serializeCollectionCover, type CollectionCoverConfig } from '@pinglc/core';
 import { getDb } from '@/lib/db';
 import { collections, materials } from '@/lib/db/schema';
@@ -14,7 +14,10 @@ import { COLLECTION_NAME_MAX } from '@/lib/limits';
 export const runtime = 'nodejs';
 
 /**
- * GET /api/collections —— 材料集列表（每集含材料数/总时长/研习中数）
+ * GET /api/collections —— 材料集列表（每集含材料数/总时长）
+ * 统计与 /api/home 同口径：leftJoin 未删材料后分组聚合。此前写成 sql 模板里的关联
+ * 子查询——单表查询下 drizzle 把列渲染成不带表限定的 "collection_id" / "id"，
+ * 子查询里的 "id" 被内层 materials 捕获，条件恒假，统计恒为 0
  */
 export async function GET() {
   const db = getDb();
@@ -27,17 +30,17 @@ export async function GET() {
       cefrLevel: collections.cefrLevel,
       sortOrder: collections.sortOrder,
       createdAt: collections.createdAt,
-      materialCount: sql<number>`(
-        SELECT count(*) FROM ${materials}
-        WHERE ${materials.collectionId} = ${collections.id} AND ${materials.deletedAt} IS NULL
-      )`,
-      totalDurationMs: sql<number>`(
-        SELECT coalesce(sum(${materials.mediaDurationMs}), 0) FROM ${materials}
-        WHERE ${materials.collectionId} = ${collections.id} AND ${materials.deletedAt} IS NULL
-      )`,
+      /* 卷内未删材料数 / 媒体总时长（毫秒；无材料为 0） */
+      materialCount: sql<number>`count(${materials.id})`,
+      totalDurationMs: sql<number>`coalesce(sum(${materials.mediaDurationMs}), 0)`,
     })
     .from(collections)
+    .leftJoin(
+      materials,
+      and(eq(materials.collectionId, collections.id), isNull(materials.deletedAt))
+    )
     .where(eq(collections.userId, 1))
+    .groupBy(collections.id)
     .orderBy(collections.sortOrder, collections.id)
     .all();
   return NextResponse.json({ collections: rows });

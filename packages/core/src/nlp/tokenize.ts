@@ -35,6 +35,19 @@ export function normalizeWord(word: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+/** 英文单词形态（作用于归一化后的小写词）：字母序列，内部允许撇号 / 连字符，与 extractWords 同口径 */
+const ENGLISH_WORD_RE = /^[a-z]+(?:['-][a-z]+)*$/;
+
+/**
+ * 判断归一化后的词是否为有效英文单词（生词本收录等入口的校验闸）
+ * normalizeWord 只做归一不做形态校验——"123"、纯符号归一后依然非空
+ * @param normalized 已归一化的词
+ * @returns 形态合法返回 true
+ */
+export function isEnglishWord(normalized: string): boolean {
+  return ENGLISH_WORD_RE.test(normalized);
+}
+
 /**
  * 统计文本中的不重复单词数（需求 5：单词数量需去重）
  * 直接复用 uniqueWords 的集合逻辑，保证计数与生词本查重集合口径永远一致

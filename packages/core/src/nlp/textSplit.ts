@@ -7,13 +7,19 @@
  *    「前一词为单字母且下一词为单字母+句点」前瞻守卫——词典要到末段句点才命中，
  *    首段须前瞻放行；仅对句点生效（? ! … 后恒为真句界）
  * 3. 小数与编号守卫（3.14、列表 "1. "）
- * 4. 超长句兜底切分：优先逗号/分号/冒号（半角+全角），无标点段按词边界贪心切，
+ * 4. 全是标点 / 空白的片段不产出
+ * 5. 超长句兜底切分：优先逗号/分号/冒号（半角+全角），无标点段按词边界贪心切，
  *    病态超长单词硬切——保证输出不超过 maxChars，且切点不落在代理对中间
  *
  * Hermes 兼容：全程不用正则后行断言 lookbehind（Hermes/旧 Safari 上加载即 SyntaxError）
  */
 
 import { ABBREVIATIONS } from './abbreviations';
+
+/** 整段只由空白与标点构成（ASCII / Latin-1 常用标点、通用标点、CJK 与全角标点）；
+ *  不用 \p{P}——core 须能被 Hermes 直接消费，Unicode 属性转义的兼容性不在既有保证内 */
+const PUNCT_ONLY_RE =
+  /^[\s\u0021-\u002F\u003A-\u0040\u005B-\u0060\u007B-\u007E\u00A1\u00AB\u00B7\u00BB\u00BF\u2000-\u206F\u3000-\u303F\uFE10-\uFE1F\uFE30-\uFE4F\uFE50-\uFE6B\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65]*$/;
 
 /** 分句可配置参数 */
 export interface TextSplitOptions {
@@ -43,7 +49,7 @@ function isBoundary(text: string, punctIdx: number): boolean {
  * 将纯文本切分为句子数组（保留原文内容，仅去除首尾空白）
  * @param text 原始文本
  * @param opts 配置（可选）
- * @returns 句子数组（顺序与原文一致）
+ * @returns 句子数组（顺序与原文一致；全是标点 / 空白的片段不产出）
  */
 export function splitSentences(text: string, opts: TextSplitOptions = {}): string[] {
   // 数值参数显式校验（core 纪律）：0/负数会让硬切循环 st += maxChars 永不推进
@@ -189,5 +195,8 @@ export function splitSentences(text: string, opts: TextSplitOptions = {}): strin
     }
     flush();
   }
-  return out;
+  // 第四步：丢弃全是标点 / 空白的片段——它们不是可合成的句子；不丢弃的话文本导入的
+  // 「未切出有效句子」闸永不触发，一段标点也能建出材料并派发 TTS。判据只排除「纯标点」：
+  // emoji / 中日韩文字等非 ASCII 内容照常产出（硬切逻辑与其测试依赖这一点）
+  return out.filter((s) => !PUNCT_ONLY_RE.test(s));
 }

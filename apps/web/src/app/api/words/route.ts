@@ -3,7 +3,7 @@
  */
 
 import { NextResponse } from 'next/server';
-import { normalizeWord } from '@pinglc/core';
+import { isEnglishWord, normalizeWord } from '@pinglc/core';
 import { and, eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import { wordBooks, words } from '@/lib/db/schema';
@@ -26,7 +26,8 @@ export async function POST(request: Request) {
   const raw = body.word?.trim();
   if (!raw) return NextResponse.json({ error: '单词不能为空' }, { status: 400 });
   const lemma = normalizeWord(raw);
-  if (!lemma) return NextResponse.json({ error: '非有效英文单词' }, { status: 400 });
+  // 形态校验：归一化不做形态判断，纯数字 / 纯符号此前也能入本并进复习
+  if (!lemma || !isEnglishWord(lemma)) return NextResponse.json({ error: '非有效英文单词' }, { status: 400 });
 
   const db = getDb();
   // 未指定本：落入第一本；无本则自动建「默认生词本」

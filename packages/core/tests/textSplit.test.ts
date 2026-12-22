@@ -1,13 +1,18 @@
 /**
  * 纯文本分句测试（文本导入路径）
  *
- * 覆盖：段落边界、缩写守卫（词典/多段前瞻/小数）、段尾碎片合并、超长句兜底切分
+ * 覆盖：纯标点片段不成句、段落边界、缩写守卫（词典/多段前瞻/小数）、段尾碎片合并、超长句兜底切分
  * （半角/全角标点、无标点词边界、病态超长单词硬切）。
  */
 import { describe, expect, it } from 'vitest';
 import { splitSentences } from '../src/nlp/textSplit';
 
 describe('纯文本分句', () => {
+  it('纯标点片段不成句（文本导入的「未切出有效句子」闸依赖此行为）', () => {
+    expect(splitSentences('!!! ???')).toEqual([]);
+    expect(splitSentences('Hello! !!! 42.')).toEqual(['Hello!', '42.']);
+  });
+
   it('句末标点 + 大写开头断句，段落边界必断', () => {
     const text = `Stay hungry, stay foolish. It was their farewell message.
 Second paragraph here.`;

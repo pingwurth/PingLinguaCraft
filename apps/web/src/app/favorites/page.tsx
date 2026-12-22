@@ -19,10 +19,11 @@ interface CategoryDTO {
   name: string;
 }
 
-/** 解析键文案（早返回拍平三态：进行中示忙 / 已有解析可重生成 / 尚无解析） */
+/** 解析键文案（早返回拍平四态：进行中示忙 / 已有解析可重生成 / 上次失败可重试 / 尚无解析） */
 function analyzeLabel(status: FavoriteDTO['aiAnalysisStatus']): string {
   if (status === 'pending') return '解析中…';
   if (status === 'ready') return '重新解析';
+  if (status === 'failed') return '重新生成解析';
   return '生成解析';
 }
 
@@ -123,6 +124,10 @@ export default function FavoritesPage() {
             <p className="font-serif text-headline-sm leading-snug text-on-surface">{f.textEn}</p>
             {/* 译文 */}
             {f.textZh && <p className="mt-1 text-body-sm text-on-surface-variant">{f.textZh}</p>}
+            {/* 上次解析失败：卡面留痕（不留的话解析键回落成「生成解析」，用户无从得知上次失败过） */}
+            {f.aiAnalysisStatus === 'failed' && (
+              <p className="mt-1 text-label-sm text-destructive">上次解析失败，可重新生成</p>
+            )}
             {/* 元信息排：分类下拉 + 解析键 + 展开键 */}
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {/* 分类下拉（选中即存） */}

@@ -129,6 +129,13 @@ function ImportWizard() {
   const [translateOn, setTranslateOn] = useState(true);
   const [translateProfileId, setTranslateProfileId] = useState<number | null>(null);
   const [result, setResult] = useState<{ materialId: number; jobId: string } | null>(null);
+  /* 上一次导入失败的材料 id：从失败面板「返回修改重试」时记下，再次提交前先删掉这条
+     失败行（失败材料没有句段 / 进度，删除无损失）——否则每重试一次卷里就多一条废行 */
+  const failedIdRef = useRef<number | null>(null);
+  /* 本页刚快速立的卷 id：卷列表重取落地前它还不在缓存里，判「链接指定的卷不存在」时要排除 */
+  const freshCollectionIdRef = useRef<number | null>(null);
+  /* 非提交失败的提示性错误（如清理上一条失败记录失败），与提交错误共用同一条失败条 */
+  const [noticeError, setNoticeError] = useState<string | null>(null);
 
   /* 工作流程指引弹窗：首次进页自动展示（localStorage 记忆已读），页头帮助键可重看 */
   const [guideOpen, setGuideOpen] = useState(false);
@@ -160,6 +167,24 @@ function ImportWizard() {
     queryKey: ['collections'],
     queryFn: () => api<{ collections: Collection[] }>('/api/collections'),
   });
+
+  /* 深链 ?collectionId= 指向的卷不存在（已删 / 链接写错）：下拉回落到占位项、外观与「未选」
+     无异而 state 仍是那个 id，不拦的话提交钮可点、必撞一次 404。卷列表到位后才判定 */
+  const collectionMissing =
+    collectionId > 0 &&
+    collections.isSuccess &&
+    collectionId !== freshCollectionIdRef.current &&
+    !(collections.data?.collections ?? []).some((c) => c.id === collectionId);
+
+  /** 再次提交前清掉上一条失败材料（删除失败不阻断重新导入，只留一条提示） */
+  const discardFailed = async () => {
+    const id = failedIdRef.current;
+    if (id === null) return;
+    failedIdRef.current = null;
+    await api(`/api/materials/${id}`, { method: 'DELETE' }).catch((err: unknown) => {
+      setNoticeError(`上一条失败记录清理失败：${err instanceof Error ? err.message : String(err)}`);
+    });
+  };
 
   /* 翻译档案列表（译文区下拉单源；与设置页共用 ['providers'] 缓存键） */
   const providers = useQuery({
@@ -200,7 +225,8 @@ function ImportWizard() {
 
   /* 三种提交 */
   const upload = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
+      await discardFailed();
       const fd = new FormData();
       fd.set('file', file!);
       if (subtitleFile) fd.set('subtitle', subtitleFile);
@@ -217,8 +243,9 @@ function ImportWizard() {
     onSuccess: onSubmitSuccess,
   });
   const link = useMutation({
-    mutationFn: () =>
-      api<{ materialId: number; jobId: string }>('/api/import/link', {
+    mutationFn: async () => {
+      await discardFailed();
+      return api<{ materialId: number; jobId: string }>('/api/import/link', {
         method: 'POST',
         body: JSON.stringify({
           url: linkUrl,
@@ -227,12 +254,14 @@ function ImportWizard() {
           translateEnabled: translateOn,
           translateProfileId: translateProfileId ?? undefined,
         }),
-      }),
+      });
+    },
     onSuccess: onSubmitSuccess,
   });
   const textImport = useMutation({
-    mutationFn: () =>
-      api<{ materialId: number; jobId: string }>('/api/import/text', {
+    mutationFn: async () => {
+      await discardFailed();
+      return api<{ materialId: number; jobId: string }>('/api/import/text', {
         method: 'POST',
         body: JSON.stringify({
           text,
@@ -240,14 +269,25 @@ function ImportWizard() {
           translateEnabled: translateOn,
           translateProfileId: translateProfileId ?? undefined,
         }),
-      }),
+      });
+    },
     onSuccess: onSubmitSuccess,
+  });
+
+  /* 失败面板「删除这条失败记录」：立刻删掉这条废行并回到表单（删除失败就地提示，留在面板） */
+  const discardResult = useMutation({
+    mutationFn: () => api(`/api/materials/${result!.materialId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      setResult(null);
+      void qc.invalidateQueries({ queryKey: ['collections'] });
+    },
   });
 
   /* 快速建卷 */
   const createCollection = useMutation({
     mutationFn: () => api<{ id: number }>('/api/collections', { method: 'POST', body: JSON.stringify({ name: newCollection }) }),
     onSuccess: (r) => {
+      freshCollectionIdRef.current = r.id;
       setCollectionId(r.id);
       setNewCollection('');
       void collections.refetch();
@@ -255,13 +295,12 @@ function ImportWizard() {
   });
 
   const pending = upload.isPending || link.isPending || textImport.isPending;
-  const errMsg =
-    (upload.error ?? link.error ?? textImport.error ?? createCollection.error) instanceof Error
-      ? ((upload.error ?? link.error ?? textImport.error ?? createCollection.error) as Error).message
-      : null;
+  const submitError = upload.error ?? link.error ?? textImport.error ?? createCollection.error;
+  const errMsg = submitError instanceof Error ? submitError.message : noticeError;
 
   const canSubmit =
     collectionId > 0 &&
+    !collectionMissing &&
     !pending &&
     (kind === 'file' ? !!file : kind === 'link' ? /^https?:\/\//.test(linkUrl) : text.trim().length > 10);
 
@@ -332,6 +371,12 @@ function ImportWizard() {
               ))}
             </select>
           </div>
+          {/* 深链指定的卷不存在：就地失败条（提交钮同时禁用） */}
+          {collectionMissing && (
+            <p role="alert" className="mt-2 text-body-sm text-destructive">
+              链接指定的材料集不存在，请重新选择
+            </p>
+          )}
           {/* 快速建卷 */}
           <div className="mt-2 flex gap-2">
             <input
@@ -448,7 +493,12 @@ function ImportWizard() {
         </section>
 
         {/* 错误提示 */}
-        {errMsg && <p className="mb-4 rounded-sm border border-destructive/40 bg-destructive/5 p-3 text-body-sm text-destructive">{errMsg}</p>}
+        {/* 操作失败条（提交 / 立卷 / 清理失败记录） */}
+        {errMsg && (
+          <p role="alert" className="mb-4 rounded-sm border border-destructive/40 bg-destructive/5 p-3 text-body-sm text-destructive">
+            {errMsg}
+          </p>
+        )}
 
         {/* 提交按钮 / 进度面板 */}
         {!result ? (
@@ -479,15 +529,34 @@ function ImportWizard() {
             {job.data?.job.status === 'failed' && (
               <>
                 <p className="mt-2 break-all text-body-sm text-destructive">{job.data?.job.error}</p>
-                <button
-                  onClick={() => {
-                    setResult(null);
-                    void qc.invalidateQueries({ queryKey: ['collections'] });
-                  }}
-                  className="mt-3 rounded-sm bg-surface-container px-4 py-2 text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
-                >
-                  返回修改重试
-                </button>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {/* 返回表单修改后重试：记下这条失败材料，再次提交时先把它删掉 */}
+                  <button
+                    onClick={() => {
+                      failedIdRef.current = result.materialId;
+                      setResult(null);
+                      void qc.invalidateQueries({ queryKey: ['collections'] });
+                    }}
+                    className="rounded-sm bg-surface-container px-4 py-2 text-label-md text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-40"
+                    disabled={discardResult.isPending}
+                  >
+                    返回修改重试
+                  </button>
+                  {/* 不打算重试：直接删掉这条失败记录（危险描边） */}
+                  <button
+                    onClick={() => discardResult.mutate()}
+                    disabled={discardResult.isPending}
+                    className="flex items-center gap-1.5 rounded-sm border border-destructive/40 px-4 py-2 text-label-md text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-40"
+                  >
+                    {discardResult.isPending ? '删除中…' : '删除这条失败记录'}
+                  </button>
+                </div>
+                {/* 删除失败记录失败：就地提示，留在面板 */}
+                {discardResult.isError && (
+                  <p role="alert" className="mt-2 text-body-sm text-destructive">
+                    删除失败记录失败：{(discardResult.error as Error).message}
+                  </p>
+                )}
               </>
             )}
           </div>

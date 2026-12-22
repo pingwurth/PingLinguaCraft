@@ -877,6 +877,9 @@ function parseWordIdPayload(payload: { wordId: unknown }): number {
 
 /**
  * 单词 AI 笔记管线
+ * 状态与句藏解析管线同款：起手落 pending、失败落 failed——词表的「生成中」标签与
+ * 生成键禁用都读 aiNoteStatus；只在成功时写 ready 的话，在途重进页面看不到任何
+ * 在途标记（再点生成会重复建任务、白花一次 LLM 调用），失败后也无人改写状态
  */
 async function aiNotePipeline(jobId: string, payload: { wordId: unknown }): Promise<void> {
   const wordId = parseWordIdPayload(payload);
@@ -888,22 +891,35 @@ async function aiNotePipeline(jobId: string, payload: { wordId: unknown }): Prom
   }
   const word = db.select().from(wordsTable).where(eq(wordsTable.id, wordId)).all()[0];
   if (!word) throw new Error('单词不存在');
-  updateJob(jobId, { progress: 0.3, message: `AI 笔记生成中（${profile.name}）…` });
-  const { content } = await enginePost<{ content: string | null }>('/llm/chat', {
-    profile: toEngineProfile(profile),
-    system: WORD_NOTE_SYSTEM,
-    user: `单词：${word.displayForm}\n收录语境原句：${payloadOriginSentence(db, word.originCueId)}`,
-  });
   db.update(wordsTable)
-    .set({
-      aiNoteMd: content ?? '',
-      aiNoteStatus: 'ready',
-      aiNoteProvider: profile.name,
-      updatedAt: new Date(),
-    })
+    .set({ aiNoteStatus: 'pending', updatedAt: new Date() })
     .where(eq(wordsTable.id, wordId))
     .run();
-  updateJob(jobId, { progress: 1, message: '笔记已生成' });
+  updateJob(jobId, { progress: 0.3, message: `AI 笔记生成中（${profile.name}）…` });
+  try {
+    const { content } = await enginePost<{ content: string | null }>('/llm/chat', {
+      profile: toEngineProfile(profile),
+      system: WORD_NOTE_SYSTEM,
+      user: `单词：${word.displayForm}\n收录语境原句：${payloadOriginSentence(db, word.originCueId)}`,
+    });
+    db.update(wordsTable)
+      .set({
+        aiNoteMd: content ?? '',
+        aiNoteStatus: 'ready',
+        aiNoteProvider: profile.name,
+        updatedAt: new Date(),
+      })
+      .where(eq(wordsTable.id, wordId))
+      .run();
+    updateJob(jobId, { progress: 1, message: '笔记已生成' });
+  } catch (err) {
+    // 失败必须落 failed：停在 pending 会让「生成中」标签永久挂着、生成键永久禁用
+    db.update(wordsTable)
+      .set({ aiNoteStatus: 'failed', updatedAt: new Date() })
+      .where(eq(wordsTable.id, wordId))
+      .run();
+    throw err;
+  }
 }
 
 /** 辅助：取收录语境原句 */
