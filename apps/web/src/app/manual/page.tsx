@@ -398,11 +398,12 @@ function ContextCueCard({ data, speak }: { data: ManualData; speak: (t: string) 
       <p className="font-serif text-lg leading-relaxed text-on-surface">{highlightWord(cue.textEn, word.lemma)}</p>
       {/* 中文译文 */}
       {cue.textZh && <p className="mt-1.5 text-body-sm text-on-surface-variant">{cue.textZh}</p>}
-      {/* 朗读整句键（竹青文字链，同首页小笺入口） */}
+      {/* 朗读整句键（竹青文字链，同首页小笺入口）。命中区用 ::before 上下各外扩 4px：本体只有
+          20px 高，不够 WCAG 2.2 AA 的 24×24；外扩不改变视觉 */}
       <button
         type="button"
         onClick={() => speak(cue.textEn)}
-        className="mt-2 flex items-center gap-1 text-body-sm text-shell-bamboo transition-colors hover:text-on-surface"
+        className="relative mt-2 flex items-center gap-1 text-body-sm text-shell-bamboo transition-colors hover:text-on-surface before:absolute before:inset-x-0 before:-top-1 before:-bottom-1"
       >
         <span aria-hidden className="material-symbols-outlined text-sm">record_voice_over</span>
         朗读原句

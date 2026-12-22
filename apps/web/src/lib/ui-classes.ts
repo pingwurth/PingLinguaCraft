@@ -12,6 +12,11 @@
 export const INPUT_CLS =
   'rounded-sm bg-surface-container-low text-on-surface placeholder:text-outline focus:bg-surface-container focus:outline-none focus:ring-1 focus:ring-shell-seal';
 
+/** 文字链接命中区补足（WCAG 2.2 AA 2.5.8：触控目标 ≥ 24×24）：排版上不宜增高行高的文字链接本身
+ *  高约 22px，用 ::before 上下各外扩 2px——视觉不变，命中区达标。元素自身不能是 overflow:hidden
+ *  （否则外扩部分被裁掉）；::before 不改变 getBoundingClientRect，量命中区要把它算进去 */
+export const LINK_HIT_24 = 'relative before:absolute before:inset-x-0 before:-top-0.5 before:-bottom-0.5';
+
 /** 小号主按钮类串（深朱实底；一张卡内至多一个主操作——「生成」「保存」「我掌握了」） */
 export const PRIMARY_BTN_SM =
   'flex items-center gap-1 rounded-sm bg-shell-seal px-2.5 py-1 text-label-md text-on-shell-seal shadow-sm transition-colors hover:bg-primary disabled:opacity-40';

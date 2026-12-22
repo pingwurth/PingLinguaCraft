@@ -29,7 +29,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type MaterialListItem } from '@/lib/api';
 import { MATERIAL_PAGE_MAX } from '@/lib/limits';
-import { INPUT_CLS } from '@/lib/ui-classes';
+import { INPUT_CLS, LINK_HIT_24 } from '@/lib/ui-classes';
 import { CollectionHeader } from '@/features/home/CollectionHeader';
 import { MaterialRow, studyState, type StudyState } from '@/features/home/MaterialRow';
 import { HOME_QUERY_KEY } from '@/features/home/query-keys';
@@ -341,7 +341,7 @@ export default function HomePage() {
             <div className="flex shrink-0 flex-wrap items-center gap-4">
               <Link
                 href="/stream"
-                className="flex items-center gap-1 text-title-sm text-shell-bamboo transition-colors hover:text-on-surface"
+                className={`flex items-center gap-1 text-title-sm text-shell-bamboo transition-colors hover:text-on-surface ${LINK_HIT_24}`}
               >
                 <span>语流听席</span>
                 <span aria-hidden className="material-symbols-outlined text-[18px]">
@@ -350,7 +350,7 @@ export default function HomePage() {
               </Link>
               <Link
                 href="/review"
-                className="flex items-center gap-1 text-title-sm text-shell-bamboo transition-colors hover:text-on-surface"
+                className={`flex items-center gap-1 text-title-sm text-shell-bamboo transition-colors hover:text-on-surface ${LINK_HIT_24}`}
               >
                 <span>静思复习</span>
                 <span aria-hidden className="material-symbols-outlined text-[18px]">
@@ -359,7 +359,7 @@ export default function HomePage() {
               </Link>
               <Link
                 href="/manual"
-                className="flex items-center gap-1 text-title-sm text-shell-bamboo transition-colors hover:text-on-surface"
+                className={`flex items-center gap-1 text-title-sm text-shell-bamboo transition-colors hover:text-on-surface ${LINK_HIT_24}`}
               >
                 <span>研习手册</span>
                 <span aria-hidden className="material-symbols-outlined text-[18px]">

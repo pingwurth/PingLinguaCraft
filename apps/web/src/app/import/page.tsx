@@ -299,8 +299,9 @@ function ImportWizard() {
   const submitError = upload.error ?? link.error ?? textImport.error ?? createCollection.error;
   const errMsg = submitError instanceof Error ? submitError.message : noticeError;
 
-  /* 卷列表还没到位（或装载失败）时深链 id 无从校验：先按不可提交处理，免得抢在列表前发出必 404 的请求 */
-  const collectionUnverified = collectionId > 0 && !collections.isSuccess;
+  /* 卷列表在途时深链 id 无从校验：先按不可提交处理，免得抢在列表前发出必 404 的请求。
+     装载失败同样不可提交，但由下方失败条说明原因并给重试入口（不能只留一个没有解释的置灰按钮） */
+  const collectionUnverified = collectionId > 0 && (collections.isPending || collections.isError);
 
   const canSubmit =
     collectionId > 0 &&
@@ -376,6 +377,16 @@ function ImportWizard() {
               ))}
             </select>
           </div>
+          {/* 卷列表装载失败：说明原因 + 重试（失败 ≠ 没有卷；没有这一条的话提交钮只是无声置灰） */}
+          {collections.isError && (
+            <p role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-body-sm text-destructive">
+              材料集列表装载失败：{collections.error.message}
+              {/* 重试 */}
+              <button type="button" className={OUTLINE_SEAL_BTN_SM} onClick={() => void collections.refetch()}>
+                重试
+              </button>
+            </p>
+          )}
           {/* 深链指定的卷不存在：就地失败条（提交钮同时禁用） */}
           {collectionMissing && (
             <p role="alert" className="mt-2 text-body-sm text-destructive">
@@ -474,8 +485,9 @@ function ImportWizard() {
                 return;
               }
               setSubtitleFile(f);
-              // 换成合法字幕后清掉上一次的超限提示（否则提示一直挂到离开页面）
-              setNoticeError(null);
+              // 换成合法字幕后清掉上一次的超限提示（否则一直挂到离开页面）；只清这一句——
+              // noticeError 还承接「上一条失败记录清理失败」等无关提示
+              setNoticeError((prev) => (prev === SUBTITLE_MAX_ERROR ? null : prev));
             }}
             className="w-full cursor-pointer rounded-sm border border-dashed border-outline-variant/60 bg-surface-container-low px-3 py-2 text-body-sm text-on-surface outline-none focus:ring-1 focus:ring-shell-seal file:mr-3 file:cursor-pointer file:rounded-sm file:border-0 file:bg-surface-container-highest file:px-2.5 file:py-1 file:text-label-md file:text-on-surface"
           />

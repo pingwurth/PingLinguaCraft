@@ -35,6 +35,7 @@ import type { HomeData } from '@/features/home/types';
 import { SOURCE_META } from '@/lib/material-meta';
 import { fmtMs } from '@/lib/format';
 import { api, type CueDTO, type JobDTO, type MaterialDetail, type ProgressDTO } from '@/lib/api';
+import { LINK_HIT_24 } from '@/lib/ui-classes';
 
 /** 标签页标识（需求 7：当前句/双语精读/听写/跟读/测验） */
 type TabKey = 'current' | 'bilingual' | 'dictation' | 'shadowing' | 'quiz';
@@ -274,9 +275,11 @@ export default function MaterialPage({
               <span>藏经阁</span>
             </Link>
             <span aria-hidden className="text-outline/50">/</span>
+            {/* 所属卷链接：命中区补足到 24px 高（LINK_HIT_24）；不可加 truncate——shrink-0 下它本就
+                不触发截断，而 overflow:hidden 会把外扩的命中区裁掉 */}
             <Link
               href={`/collection/${material.collectionId}`}
-              className="shrink-0 truncate text-title-sm tracking-wide text-on-surface transition-colors hover:text-shell-seal"
+              className={`shrink-0 text-title-sm tracking-wide text-on-surface transition-colors hover:text-shell-seal ${LINK_HIT_24}`}
             >
               {collectionName}
             </Link>

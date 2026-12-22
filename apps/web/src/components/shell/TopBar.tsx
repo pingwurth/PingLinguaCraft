@@ -171,8 +171,10 @@ export function TopBar() {
   return (
     /* 桌面顶栏：吸顶 + surface/80 毛玻璃 + 设计稿原样极淡投影（替代纸墨 1px 细线） */
     <header className="sticky top-0 z-30 hidden bg-surface/80 shadow-shell backdrop-blur-xl md:block">
-      {/* gap：md~lg 区间检索槽收缩到底时仍与右段留出间距 */}
-      <div className="flex h-16 items-center justify-between gap-6 px-10">
+      {/* gap：md~lg 区间检索槽收缩到底时仍与右段留出间距；lg 起取消（状态文字回归后可用宽度
+          刚好放得下 384 + 右段 299，再留 gap 会把检索槽挤到 384 以下——lg 起靠 justify-between 的
+          富余空间分隔，与修复前布局逐像素一致） */}
+      <div className="flex h-16 items-center justify-between gap-6 px-10 lg:gap-0">
         {/* 左段：全局检索槽（冷灰压印底 + 图标内嵌，设计稿同款）。弹性宽度、上限 384px：
             lg 及以上与原定宽一致；md~lg 区间侧栏已占 256px，顶栏放不下「定宽检索槽 + 右段」
             （内容 763px 不收缩，768 宽度下整页横向溢出 211px），此时由检索槽收缩让位 */}
