@@ -21,8 +21,9 @@ import { ABBREVIATIONS } from './abbreviations';
 const PUNCT_ONLY_RE =
   /^[\s\u0021-\u002F\u003A-\u0040\u005B-\u0060\u007B-\u007E\u00A1\u00AB\u00B7\u00BB\u00BF\u2000-\u206F\u3000-\u303F\uFE10-\uFE1F\uFE30-\uFE4F\uFE50-\uFE6B\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65]*$/;
 
-/** CJK 符号区里夹着的内容字符（叠字 々、〆、〇 与苏州码）：不是标点，不能当纯标点丢掉 */
-const CJK_CONTENT_RE = /[\u3005\u3006\u3007\u3021-\u3029\u3038-\u303A]/;
+/** CJK 符号区里夹着的内容字符（叠字 々〆〇、苏州码 〡–〩、杭州码 〸〹〺、竖排叠字 〱–〵与 〻〼〽记号）：不是标点，
+ *  不能当纯标点丢掉；同区里的 〠〶〷是符号 / 分隔符，照旧按标点处理 */
+const CJK_CONTENT_RE = /[\u3005-\u3007\u3021-\u3029\u3031-\u3035\u3038-\u303D]/;
 
 /**
  * 判断片段是否只由空白与标点构成（段尾碎片并入与最终过滤共用同一判据）

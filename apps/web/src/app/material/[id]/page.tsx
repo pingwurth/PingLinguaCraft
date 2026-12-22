@@ -428,7 +428,12 @@ export default function MaterialPage({
             )}
             {tab === 'dictation' && <DictationTab cues={cues} />}
             {tab === 'shadowing' && <ShadowingTab cues={cues} />}
-            {tab === 'quiz' && <QuizTab materialId={materialId} />}
+            {/* 测验页签保持挂载、仅切换显隐：作答与判分是组件局部状态，条件挂载会在切走时清空，
+                且它不依赖播放器实例。key 绑材料 id：换材时重挂，上一份材料的作答 / 出题任务状态不带过去。
+                其余页签照旧条件挂载（听写 / 跟读也有自持状态，切走即丢是现行为，未在本批改动） */}
+            <div hidden={tab !== 'quiz'}>
+              <QuizTab key={materialId} materialId={materialId} active={tab === 'quiz'} />
+            </div>
           </div>
         )}
       </div>

@@ -108,9 +108,12 @@ export function useProgressReporter(
         }
       }
       snapRef.current.positionMs = state.currentTimeMs;
-      // 有激活句或播放头已走表才算有效播放（换材归零重置触发的 store 写不算）
-      if (state.activeCueIndex >= 0 || snapRef.current.positionMs > 0) touched = true;
-      if (Date.now() - lastReport >= 5000) void report();
+      // 播放头已走表才算有效播放（换材归零重置触发的 store 写不算）。不认「有激活句」：
+      // 首句 startMs=0 的材料一进页激活句就是第 0 句，未播也会终报、把首句记成「已听」
+      if (snapRef.current.positionMs > 0) touched = true;
+      // 中途上报与终报同一判据：暂停态 rAF 仍在走表触发订阅，不判 touched 的话未播放也会每 5s 落一次库
+      // （5s 节流只在 report() 里判一份）
+      if (touched) void report();
     });
     const onHide = () => {
       if (!touched) return;

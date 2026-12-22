@@ -18,6 +18,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { AI_ANALYSIS_JOB, AI_NOTE_JOB, WORD_PAYLOAD_KEY, type FavoriteAnalysisPayload, type WordJobPayload } from './types';
 import { and, eq, sql } from 'drizzle-orm';
 import {
   segmentWords,
@@ -119,6 +120,16 @@ export function startPipeline(jobId: string): void {
   if (_inflight.has(jobId)) return;
   _inflight.add(jobId);
   void runPipeline(jobId).finally(() => _inflight.delete(jobId));
+}
+
+/**
+ * 某任务是否正由本进程执行（jobs 行的 queued / running 只代表「没落终态」，进程被杀后
+ * 残留的行也停在这两个状态——要区分「在跑」与「没人跑」只能看内存里的在途表）
+ * @param jobId 任务 id
+ * @returns 在本进程的在途表中返回 true
+ */
+export function isJobInflight(jobId: string): boolean {
+  return _inflight.has(jobId);
 }
 
 /**
@@ -461,10 +472,10 @@ async function runPipeline(jobId: string): Promise<void> {
       case 'restt_cue':
         await resttCuePipeline(jobId, job.cueId!, JSON.parse(job.payloadJson ?? '{}'));
         break;
-      case 'ai_analysis':
+      case AI_ANALYSIS_JOB.type:
         await aiAnalysisPipeline(jobId, job.cueId!, JSON.parse(job.payloadJson ?? '{}'));
         break;
-      case 'ai_note':
+      case AI_NOTE_JOB.type:
         await aiNotePipeline(jobId, JSON.parse(job.payloadJson ?? '{}'));
         break;
       case 'ai_quiz':
@@ -817,10 +828,12 @@ const ANALYSIS_SYSTEM =
   '## 词汇与表达\n关键词、地道搭配、易错点\n## 仿说模板\n给出一个可套用的句型模板与一个新例句';
 
 /**
- * 句子 AI 解析管线（收藏 + 解析）
+ * 句子 AI 解析管线（收藏 + 解析）；载荷非法时任务直接失败——此时 favoriteId 无从得知，
+ * 没有业务行可落 failed（载荷写坏属程序缺陷，不是运行时失败）
  */
-async function aiAnalysisPipeline(jobId: string, cueId: number, payload: { favoriteId: number }): Promise<void> {
+async function aiAnalysisPipeline(jobId: string, cueId: number, payload: FavoriteAnalysisPayload): Promise<void> {
   const db = getDb();
+  const favoriteId = parsePayloadId(payload, AI_ANALYSIS_JOB.payloadKey);
   try {
     const profile = resolveCloudLlmProfile();
     if (!profile) {
@@ -842,7 +855,7 @@ async function aiAnalysisPipeline(jobId: string, cueId: number, payload: { favor
         aiAnalysisProvider: profile.name,
         updatedAt: new Date(),
       })
-      .where(eq(favoritesTable.id, payload.favoriteId))
+      .where(eq(favoritesTable.id, favoriteId))
       .run();
     updateJob(jobId, { progress: 1, message: '解析完成' });
   } catch (err) {
@@ -850,7 +863,7 @@ async function aiAnalysisPipeline(jobId: string, cueId: number, payload: { favor
     // （此前全链路无人写 failed，解析失败后收藏永久卡 pending）
     db.update(favoritesTable)
       .set({ aiAnalysisStatus: 'failed', updatedAt: new Date() })
-      .where(eq(favoritesTable.id, payload.favoriteId))
+      .where(eq(favoritesTable.id, favoriteId))
       .run();
     throw err;
   }
@@ -863,16 +876,19 @@ const WORD_NOTE_SYSTEM =
   '## 例句\n2 个例句（第一个尽量来自用户提供的原句语境）\n## 搭配\n高频搭配 3-5 个\n## 易混词\n1-2 个近形/近义词辨析';
 
 /**
- * 任务载荷 wordId 校验（AI 笔记管线与词产物管线骨架共用）：先验 JSON 类型
- * 再验整数——Number 强转会放过 true→1、"7"→7（载荷来自 JSON.parse）
+ * 任务载荷里的「行 id」校验：先验 JSON 类型再验正整数——Number 强转会放过 true→1、"7"→7。
+ * 载荷来自 JSON.parse，类型声明只是编译期口径、不提供运行时保证；缺键 / 脏值在这里报
+ * 可读的错，而不是让 undefined 进 SQL 绑定（那会在「落 failed」的 catch 里再抛一次）
  * @param payload 任务载荷
- * @returns 通过校验的 wordId
+ * @param key    行 id 的键名（取自 lib/jobs/types 的任务契约常量）
+ * @returns 通过校验的正整数 id
  */
-function parseWordIdPayload(payload: { wordId: unknown }): number {
-  if (typeof payload.wordId !== 'number' || !Number.isInteger(payload.wordId) || payload.wordId <= 0) {
-    throw new Error('任务载荷 wordId 非法');
+function parsePayloadId(payload: Record<string, unknown>, key: string): number {
+  const v = payload[key];
+  if (typeof v !== 'number' || !Number.isInteger(v) || v <= 0) {
+    throw new Error(`任务载荷 ${key} 非法`);
   }
-  return payload.wordId;
+  return v;
 }
 
 /**
@@ -881,8 +897,8 @@ function parseWordIdPayload(payload: { wordId: unknown }): number {
  * 生成键禁用都读 aiNoteStatus；只在成功时写 ready 的话，在途重进页面看不到任何
  * 在途标记（再点生成会重复建任务、白花一次 LLM 调用），失败后也无人改写状态
  */
-async function aiNotePipeline(jobId: string, payload: { wordId: unknown }): Promise<void> {
-  const wordId = parseWordIdPayload(payload);
+async function aiNotePipeline(jobId: string, payload: WordJobPayload): Promise<void> {
+  const wordId = parsePayloadId(payload, AI_NOTE_JOB.payloadKey);
   const db = getDb();
   const profile = resolveCloudLlmProfile();
   if (!profile) {
@@ -1085,10 +1101,9 @@ type DbTx = Parameters<Parameters<ReturnType<typeof getDb>['transaction']>[0]>[0
  * @param opts.onExtra    生成后同事务的额外写库（词源另写 words.etymologyJson 等）
  * @param opts.doneMessage 完成进度文案
  */
-
 async function runWordArtifactPipeline<T>(
   jobId: string,
-  payload: { wordId: unknown },
+  payload: WordJobPayload,
   opts: {
     kind: WordArtifactKind;
     label: string;
@@ -1100,7 +1115,7 @@ async function runWordArtifactPipeline<T>(
     doneMessage: string;
   },
 ): Promise<void> {
-  const wordId = parseWordIdPayload(payload);
+  const wordId = parsePayloadId(payload, WORD_PAYLOAD_KEY);
   const db = getDb();
   const word = db.select().from(wordsTable).where(eq(wordsTable.id, wordId)).all()[0];
   if (!word) throw new Error('单词不存在');
@@ -1141,7 +1156,7 @@ async function runWordArtifactPipeline<T>(
  * 深学卡：LLM 一次产出词源树 + 仿写构架 → zod 校验（失败修复重试一次）→
  * 词源写 words.etymologyJson，构架写 ai_artifacts('imitation')
  */
-async function deepCardPipeline(jobId: string, payload: { wordId: number }): Promise<void> {
+async function deepCardPipeline(jobId: string, payload: WordJobPayload): Promise<void> {
   await runWordArtifactPipeline(jobId, payload, {
     kind: 'imitation',
     label: '深学卡',
@@ -1178,7 +1193,7 @@ async function deepCardPipeline(jobId: string, payload: { wordId: number }): Pro
  * 辨析矩阵：LLM 产出目标词与近义词的侧重对比 → zod 校验（失败修复重试一次）→
  * 整体写 ai_artifacts（kind='discriminate'，同词覆盖式更新：先删旧）
  */
-async function discriminatePipeline(jobId: string, payload: { wordId: number }): Promise<void> {
+async function discriminatePipeline(jobId: string, payload: WordJobPayload): Promise<void> {
   await runWordArtifactPipeline(jobId, payload, {
     kind: 'discriminate',
     label: '辨析矩阵',

@@ -4,6 +4,7 @@
 
 import { parseIdParam, readJsonBody } from '@/lib/server/params';
 import { NextResponse } from 'next/server';
+import { CATEGORY_NAME_MAX } from '@/lib/limits';
 import { and, eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import { favoriteCategories, favorites } from '@/lib/db/schema';
@@ -32,6 +33,10 @@ export async function POST(request: Request) {
   if (body === null) return NextResponse.json({ error: '请求体非法' }, { status: 400 });
   const name = body.name?.trim();
   if (!name) return NextResponse.json({ error: '分类名不能为空' }, { status: 400 });
+  // 限长：超长分类名会把筛选药丸条顶破（整页横向溢出）
+  if (name.length > CATEGORY_NAME_MAX) {
+    return NextResponse.json({ error: `分类名超长（上限 ${CATEGORY_NAME_MAX} 字）` }, { status: 400 });
+  }
   const db = getDb();
   try {
     const now = new Date();

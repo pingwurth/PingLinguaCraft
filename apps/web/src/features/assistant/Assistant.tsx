@@ -64,6 +64,11 @@ function AssistantBall() {
   );
 }
 
+/** 把消息区滚到底（ref 稳定，可作为 effect 外的普通函数被各处复用） */
+function scrollToBottom(ref: React.RefObject<HTMLDivElement | null>): void {
+  ref.current?.scrollTo({ top: ref.current.scrollHeight });
+}
+
 /**
  * 聊天抽屉：移动底部 90dvh / 桌面右侧可调宽
  */
@@ -79,6 +84,8 @@ function AssistantDrawer() {
   const [quote, setQuote] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const resizeRef = useRef<{ startX: number; startW: number } | null>(null);
+  /* 最近一次拖宽结束的时刻：拖出抽屉后松手时 click 会落到遮罩上，遮罩据此忽略这次 click */
+  const resizeEndRef = useRef(0);
   /* 流式中止器：组件真正卸载（应用拆链）时中止在飞请求，防卸载后 setState */
   const abortRef = useRef<AbortController | null>(null);
   useEffect(() => () => abortRef.current?.abort(), []);
@@ -141,6 +148,8 @@ function AssistantDrawer() {
     setInput('');
     setStreaming(true);
     setStreamText('');
+    // 自己发消息必回到底部：上翻阅读历史时贴底标记是 false，不复位的话发出去的消息不在视野里
+    stickToBottomRef.current = true;
     const userMsg: Msg = { id: `u-${Date.now()}`, role: 'user', contentMd: quote ? `【引用】${quote}\n\n${content}` : content };
     setMessages((prev) => [...prev, userMsg]);
     const activeQuote = quote;
@@ -213,10 +222,38 @@ function AssistantDrawer() {
     },
   });
 
-  /* 自动滚底 */
+  /* 贴底跟随标记：距底 < 80px 时为 true；用户往上翻看后为 false，新内容不再把人拽回 */
+  const stickToBottomRef = useRef(true);
+  /* 自动滚底：盯消息区的 DOM 变化而不是 messages——每条消息的 MarkdownView 有挂载门，
+     真实内容晚一次提交才出现，按 messages 触发时量到的还是占位高度（流结束定格、
+     长引用上屏后消息区不贴底）。抽屉打开后才挂观察器（关闭时消息区不在 DOM 里）；
+     依赖 open 而非空数组：组件先于抽屉挂载，空依赖的 effect 那时拿不到滚动容器 */
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
-  }, [messages, streamText]);
+    const box = scrollRef.current;
+    if (!open || !box) return;
+    const nearBottom = () => box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    const onScroll = () => {
+      stickToBottomRef.current = nearBottom();
+    };
+    const observer = new MutationObserver(() => {
+      if (stickToBottomRef.current || nearBottom()) scrollToBottom(scrollRef);
+    });
+    observer.observe(box, { childList: true, subtree: true });
+    box.addEventListener('scroll', onScroll, { passive: true });
+    // 每次打开都复位贴底：关闭时消息区整块卸载，重开后 scrollTop 归零，沿用关闭前的
+    // 「用户已上翻」标记会让长会话停在顶部
+    stickToBottomRef.current = true;
+    scrollToBottom(scrollRef);
+    return () => {
+      observer.disconnect();
+      box.removeEventListener('scroll', onScroll);
+    };
+  }, [open]);
+  /* 换会话：贴底跟随复位并滚到新会话底部 */
+  useEffect(() => {
+    stickToBottomRef.current = true;
+    scrollToBottom(scrollRef);
+  }, [threadId]);
 
   /* 桌面抽屉拖宽（左缘把手）：宽度 = 起始宽度 +（起点 - 当前点），右移拖窄左移拖宽 */
   useEffect(() => {
@@ -226,7 +263,11 @@ function AssistantDrawer() {
       setDrawerWidth(startW + (startX - e.clientX));
     };
     const onUp = () => {
+      // 没有在拖就不记：普通点按同样会走到这里（pointerup 先于 click），无条件记时间戳的话
+      // 随后的遮罩 click 一律被当成「拖宽刚结束」——点遮罩关抽屉就再也关不上了
+      if (!resizeRef.current) return;
       resizeRef.current = null;
+      resizeEndRef.current = Date.now();
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -240,7 +281,15 @@ function AssistantDrawer() {
 
   return (
     /* 遮罩（移动端点遮罩关；桌面点击输入区外不强制关） */
-    <div className="fixed inset-0 z-50" onClick={() => setOpen(false)}>
+    <div
+      className="fixed inset-0 z-50"
+      onClick={() => {
+        // 拖宽刚结束的 click 不是「点遮罩」：按下在把手上、松手在遮罩上时 click 的目标
+        // 是两者的公共祖先（即遮罩），不拦会把抽屉关掉
+        if (Date.now() - resizeEndRef.current < 150) return;
+        setOpen(false);
+      }}
+    >
       {/* 抽屉主体：移动底部 / 桌面右侧 */}
       <div
         className={`absolute flex flex-col bg-surface-container-lowest shadow-panel ${

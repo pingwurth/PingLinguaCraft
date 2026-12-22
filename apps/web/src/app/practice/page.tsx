@@ -114,6 +114,8 @@ export default function PracticePage() {
       return out.slice(0, 10);
     },
     enabled: showWrong && !!recent.data,
+    // 收起 / 展开会翻转 enabled：不留新鲜窗口的话每次再展开都把前 8 个材料的 attempt 重取一遍
+    staleTime: 60_000,
   });
 
   /** 可练习材料：装载 / 失败 / 空 / 列表（早返回，不嵌套三元） */
@@ -169,6 +171,16 @@ export default function PracticePage() {
 
   /** 最近错题：装载 / 失败 / 空 / 列表（早返回，不嵌套三元） */
   const renderWrong = () => {
+    // 错题查询依赖材料列表：列表失败 / 在途时它是禁用态（isLoading=false、data 为空），
+    // 不拦就会落进下面的「没有错题记录」——把「装不出来」说成「没有」
+    if (recent.isError) return (
+      /* 材料列表失败：说明错题不可用的原因 */
+      <p className="p-3 text-center text-body-sm text-destructive">材料列表装载失败，错题暂不可用</p>
+    );
+    if (!recent.data) return (
+      /* 材料列表在途：错题查询尚未启用，先给装载提示（不留一片空白） */
+      <p className="p-3 text-center text-body-sm text-on-surface-variant">错题装载中…</p>
+    );
     if (recentWrong.isLoading) return (
       /* 装载中 */
       <p className="p-3 text-center text-body-sm text-on-surface-variant">错题装载中…</p>

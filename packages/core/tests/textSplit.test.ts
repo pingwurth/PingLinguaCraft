@@ -16,6 +16,10 @@ describe('纯文本分句', () => {
     expect(splitSentences('---\nこんにちは。')).toEqual(['こんにちは。']);
     // 〰 是标点分隔线（丢弃）；〇 是内容字符不丢，作为段尾短碎片并入上一句（既有行为）
     expect(splitSentences('你好。\n〰〰〰\n〇は数字。')).toEqual(['你好。 〇は数字。']);
+    expect(splitSentences('豆腐あり〼。')).toEqual(['豆腐あり〼。']);
+    // 内容字符单独成段也保留（〻〼 是竖排叠字记号）；同区的符号 / 分隔符照旧按标点丢弃
+    expect(splitSentences('〻〼')).toEqual(['〻〼']);
+    expect(splitSentences('〠〶')).toEqual([]);
   });
 
   it('句末标点 + 大写开头断句，段落边界必断', () => {

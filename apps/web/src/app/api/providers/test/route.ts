@@ -70,6 +70,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: '该能力暂不支持在线测试' }, { status: 400 });
   } catch (err) {
     const msg = err instanceof Error ? err.message : '测试失败';
-    return NextResponse.json({ ok: false, detail: msg }, { status: 502 });
+    // 带 error：客户端错误契约只认 { error }——只给 detail 的话界面只能显示「请求失败 502」，
+    // 引擎侧的诊断信息（连接被拒等）到不了用户眼前
+    return NextResponse.json({ ok: false, error: msg, detail: msg }, { status: 502 });
   }
 }

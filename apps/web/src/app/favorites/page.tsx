@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { MarkdownView } from '@/components/MarkdownView';
 import { api } from '@/lib/api';
+import { CATEGORY_NAME_MAX } from '@/lib/limits';
 import { INPUT_CLS, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 
 /** 分类形态 */
@@ -49,6 +50,20 @@ export default function FavoritesPage() {
   const [filterCat, setFilterCat] = useState<number | null>(null);
   const [newCat, setNewCat] = useState('');
   const [expanded, setExpanded] = useState<number | null>(null);
+  /* 改分类 / 重新解析的失败（按收藏 id 就地显示；成功即清） */
+  const [opError, setOpError] = useState<Record<number, string>>({});
+  /** 记下某张卡某一步操作的失败信息（带操作名：改分类与重新解析共用一个槽位，
+   *  只放服务端原文的话分不清是哪一步失败） */
+  const noteOpError = (id: number, label: string, err: unknown) =>
+    setOpError((prev) => ({ ...prev, [id]: `${label}失败：${err instanceof Error ? err.message : String(err)}` }));
+  /** 清掉某张卡的操作失败信息（操作成功或再次发起时；不留空串键） */
+  const clearOpError = (id: number) =>
+    setOpError((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
 
   /* 收藏 + 分类 */
   const list = useQuery({
@@ -73,14 +88,27 @@ export default function FavoritesPage() {
   /* 重新生成解析 */
   const reanalyze = useMutation({
     mutationFn: (id: number) => api(`/api/favorites/${id}?action=reanalyze`, { method: 'POST' }),
-    onSuccess: () => void list.refetch(),
+    // 再次发起前排空上一次的失败提示（点了没反应却还弹着旧报错会误导）
+    onMutate: (id) => clearOpError(id),
+    onSuccess: (_r, id) => {
+      clearOpError(id);
+      void list.refetch();
+    },
+    // 失败原因要看得到：原句已消亡时服务端特意回 400 说明，静默的话用户只会觉得按钮没反应
+    onError: (err, id) => noteOpError(id, '重新解析', err),
   });
 
   /* 改分类 */
   const changeCat = useMutation({
     mutationFn: (v: { id: number; categoryId: number | null }) =>
       api(`/api/favorites/${v.id}`, { method: 'PATCH', body: JSON.stringify({ categoryId: v.categoryId }) }),
-    onSuccess: () => void list.refetch(),
+    onMutate: (v) => clearOpError(v.id),
+    onSuccess: (_r, v) => {
+      clearOpError(v.id);
+      void list.refetch();
+    },
+    // 受控下拉会把显示拉回原值——不提示的话连点 / 断网时用户以为已经改了
+    onError: (err, v) => noteOpError(v.id, '改分类', err),
   });
 
   const cats = list.data?.categories ?? [];
@@ -174,6 +202,12 @@ export default function FavoritesPage() {
                 </button>
               )}
             </div>
+            {/* 改分类 / 重新解析失败：按卡就地提示 */}
+            {opError[f.id] && (
+              <p role="alert" className="mt-2 text-body-sm text-destructive">
+                {opError[f.id]}
+              </p>
+            )}
             {/* AI 解析内容（浅卡面板） */}
             {expanded === f.id && (
               <div className="mt-3 rounded-sm bg-surface-container-low p-3">
@@ -207,7 +241,7 @@ export default function FavoritesPage() {
         {/* 分类筛选条（首页分段药丸）+ 新建分类 */}
         <div className="mb-5 flex flex-wrap items-center gap-3 rounded-[8px] bg-surface-container-lowest p-3 shadow-sm">
           {/* 分类药丸：全部 + 各分类（活动态白底染深朱） */}
-          <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-[8px] bg-surface-container-low p-0.5 text-label-md text-on-surface-variant">
+          <div className="flex min-w-0 max-w-full items-center gap-1 overflow-x-auto rounded-[8px] bg-surface-container-low p-0.5 text-label-md text-on-surface-variant">
             <button
               type="button"
               aria-pressed={filterCat === null}
@@ -251,6 +285,7 @@ export default function FavoritesPage() {
               onChange={(e) => setNewCat(e.target.value)}
               placeholder="新分类"
               aria-label="新分类名"
+              maxLength={CATEGORY_NAME_MAX}
               className={`${INPUT_CLS} w-32 px-3 py-1.5 text-base md:w-40 md:text-body-sm`}
             />
             {/* 新建钮（空名禁用；提交中示忙） */}

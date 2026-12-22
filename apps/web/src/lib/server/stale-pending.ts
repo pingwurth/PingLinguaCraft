@@ -3,43 +3,50 @@
  *
  * 两类管线都是起手把业务行标 pending、任务结束才改写终态。任务没跑完就丢了（web 进程被杀、
  * 早于「失败落 failed」兜底的历史数据）时，业务行会永久停在 pending——页面按 pending 轮询、
- * 操作键按 pending 禁用，死锁。判据：行是 pending，但 jobs 里没有「在途（queued / running）」
- * 且载荷指向它的任务 → 落 failed。不按时间阈值：任务正常跑多久没有上界，而在途与否是事实。
- * 自愈是附带能力：任何异常都吞掉（不能让主查询因它 500），没有悬空行时不发生任何写入。
- * web 进程被杀后任务行正是停在 queued / running（没人改写），所以自愈前先跑一次
- * recoverStaleJobs（与 GET /api/jobs 同口径）：残留任务重跑并落终态后，「在途」才如实。
+ * 操作键按 pending 禁用，死锁。
+ *
+ * 判据：行是 pending 时去看 jobs 里载荷指向它的未终态（queued / running）任务——
+ * - 没有这样的任务行：确实悬空，直接落 failed；
+ * - 有任务行、但不在本进程的在途表里：是进程被杀后残留的（jobs 行的 queued / running 只代表
+ *   「没落终态」），续跑一次，落终态后下次读取再收敛——续跑可能成功，本次不动它。
+ * 不按时间阈值：任务正常跑多久没有上界，而在途与否是事实。
+ * 自愈是附带能力：任何异常都吞掉（不能让主查询因它 500）；没有 pending 行时不发生任何写入。
  */
-
 
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import { favorites, jobs, words } from '@/lib/db/schema';
-import { recoverStaleJobs } from '@/lib/jobs/pipeline';
+import { isJobInflight, recoverStaleJobs } from '@/lib/jobs/pipeline';
+import { AI_ANALYSIS_JOB, AI_NOTE_JOB } from '@/lib/jobs/types';
 
-/** 收藏解析任务的类型与载荷键（创建任务与读取时自愈共用，防两侧各写一份、拼错后静默失效） */
-export const AI_ANALYSIS_JOB = { type: 'ai_analysis', payloadKey: 'favoriteId' } as const;
-/** 单词 AI 笔记任务的类型与载荷键（同上） */
-export const AI_NOTE_JOB = { type: 'ai_note', payloadKey: 'wordId' } as const;
 
 /**
- * 取某类在途任务载荷字段命中的 id 集合
+ * 取某类在途（queued / running）任务里载荷字段命中给定 id 的任务行
  * @param jobType    任务类型（jobs.type）
  * @param payloadKey 载荷 JSON 里指向业务行 id 的键名（作为普通参数绑定，不拼进 SQL 文本）
  * @param ids        待核对的业务行 id
- * @returns 仍有在途任务的 id
+ * @returns 命中的任务：target = 业务行 id，jobId = 任务 id
  */
-function activeJobTargets(jobType: string, payloadKey: string, ids: number[]): Set<number> {
+function activeJobTargets(
+  jobType: string,
+  payloadKey: string,
+  ids: number[]
+): Array<{ target: number; jobId: string }> {
   const target = sql<number>`json_extract(${jobs.payloadJson}, '$.' || ${payloadKey})`;
-  const rows = getDb()
-    .select({ target })
+  return getDb()
+    .select({ target, jobId: jobs.id })
     .from(jobs)
     .where(and(eq(jobs.type, jobType), inArray(jobs.status, ['queued', 'running']), inArray(target, ids)))
     .all();
-  return new Set(rows.map((r) => r.target));
 }
 
 /**
- * 悬空 pending 收敛为 failed（两类共用流程：恢复残留任务 → 查 pending 行 → 剔除仍有在途任务的 → 批量落 failed）
+ * 悬空 pending 收敛为 failed（两类共用流程：查 pending 行 → 没有任务指向的落 failed →
+ * 有任务行却没人在跑的续跑一次）。两种「悬空」成因不同、处置也不同：
+ * - 任务行早已不存在（早于「失败落 failed」兜底的历史数据）：直接落 failed；
+ * - 任务行停在 queued / running 但本进程没人在跑（web 进程被杀后没人续跑）：续跑一次，
+ *   落终态后下次读取再收敛（本次不动它——续跑可能成功）。
+ * 正常读取（没有 pending 行，或任务确实在跑）只有两次小查询，不发生任何写入。
  */
 function healStale(opts: {
   jobType: string;
@@ -48,12 +55,13 @@ function healStale(opts: {
   markFailed: (stale: number[]) => void;
 }): void {
   try {
-    recoverStaleJobs();
     const ids = opts.pendingIds();
     if (ids.length === 0) return;
-    const active = activeJobTargets(opts.jobType, opts.payloadKey, ids);
-    const stale = ids.filter((id) => !active.has(id));
-    if (stale.length > 0) opts.markFailed(stale);
+    const rows = activeJobTargets(opts.jobType, opts.payloadKey, ids);
+    const withJob = new Set(rows.map((r) => r.target));
+    const jobless = ids.filter((id) => !withJob.has(id));
+    if (jobless.length > 0) opts.markFailed(jobless);
+    if (rows.some((r) => !isJobInflight(r.jobId))) recoverStaleJobs();
   } catch {
     /* 自愈尽力而为：失败不影响主查询 */
   }

@@ -77,6 +77,14 @@ export function CurrentSentenceTab({
     },
   });
 
+  /* 切句清掉上一句的保存失败提示：组件实例跨句复用，mutation 的 error 不会自己消失——
+     不清的话在 A 句保存失败后切到 B 句点「编辑」，会看到 A 句的失败 */
+  const resetSaveNote = saveNote.reset;
+  const cueId = cue?.id;
+  useEffect(() => {
+    resetSaveNote();
+  }, [resetSaveNote, cueId]);
+
   /** AI 解析并收藏 */
   const analyze = useMutation({
     mutationFn: () =>
@@ -179,18 +187,20 @@ export function CurrentSentenceTab({
       {/* 英文原文：词级 span，点击 = 暂停 + 朗读 + 气泡（需求 8） */}
       <p className="font-serif text-xl leading-loose md:text-2xl">
         {tokens.map((tok, i) => {
-          /* 朗读/气泡取块内首字母词（"AI‚"→"AI"），纯标点块无可读词则不可点 */
+          /* 朗读/气泡取块内首字母词（"AI‚"→"AI"）；纯标点块无可读词：不可点，也不给手型光标
+             与悬停底色（否则点了没反应，像是坏了） */
           const w = extractWords(tok)[0];
           return (
             <span
               key={i}
-              className="cursor-pointer rounded-sm px-[1px] transition-colors hover:bg-primary-fixed/60"
+              className={`rounded-sm px-[1px] ${w ? 'cursor-pointer transition-colors hover:bg-primary-fixed/60' : ''}`}
               onClick={
                 w
                   ? (e) => {
                       // 需求 8：点词先停止播放（真实媒体暂停），再朗读该词
                       window.dispatchEvent(new CustomEvent('pinglc:pause'));
                       usePlayer.getState().speakWord(w);
+                      addWord.reset();
                       setWordPopover({ word: w, x: e.clientX, y: e.clientY });
                     }
                   : undefined
@@ -256,6 +266,12 @@ export function CurrentSentenceTab({
             </button>
           )}
         </div>
+        {/* 笔记保存失败：就地提示（编辑态与输入保留，可直接重试） */}
+        {noteEdit && saveNote.isError && (
+          <p role="alert" className="mb-2 text-label-md text-destructive">
+            笔记保存失败：{(saveNote.error as Error).message}
+          </p>
+        )}
         {noteEdit ? (
           /* Markdown 编辑器：等宽 textarea + 预览区（编辑态下双栏，移动端上下） */
           <div className="flex flex-col gap-3 md:flex-row">
@@ -310,30 +326,39 @@ export function CurrentSentenceTab({
       {wordPopover && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setWordPopover(null)} />
-          {/* 气泡卡：白卡浮层（点外遮罩层关闭） */}
+          {/* 气泡卡：白卡浮层（点外遮罩层关闭）；纵排——操作行 + 失败提示行 */}
           <div
-            className="fixed z-50 flex items-center gap-2 rounded-[8px] bg-surface-container-lowest px-3 py-2 text-body-sm shadow-panel"
+            className="fixed z-50 flex flex-col gap-1 rounded-[8px] bg-surface-container-lowest px-3 py-2 text-body-sm shadow-panel"
             style={{ left: Math.min(wordPopover.x, window.innerWidth - 180), top: wordPopover.y + 16 }}
           >
-            {/* 单词本体：可再次朗读 */}
-            <button
-              className="font-serif font-medium text-shell-seal"
-              onClick={() => usePlayer.getState().speakWord(wordPopover.word)}
-            >
-              {wordPopover.word}
-            </button>
-            <span className="text-label-md text-outline">朗读中…</span>
-            {/* 加生词本：气泡内唯一主操作（深朱小按钮；提交中禁用防重复） */}
-            <button
-              className={PRIMARY_BTN_SM}
-              onClick={() => addWord.mutate(wordPopover.word)}
-              disabled={addWord.isPending}
-            >
-              <span aria-hidden className="material-symbols-outlined text-sm">
-                {addWord.isPending ? 'hourglass_top' : 'add'}
-              </span>
-              生词本
-            </button>
+            {/* 操作行 */}
+            <div className="flex items-center gap-2">
+              {/* 单词本体：可再次朗读 */}
+              <button
+                className="font-serif font-medium text-shell-seal"
+                onClick={() => usePlayer.getState().speakWord(wordPopover.word)}
+              >
+                {wordPopover.word}
+              </button>
+              <span className="text-label-md text-outline">朗读中…</span>
+              {/* 加生词本：气泡内唯一主操作（深朱小按钮；提交中禁用防重复） */}
+              <button
+                className={PRIMARY_BTN_SM}
+                onClick={() => addWord.mutate(wordPopover.word)}
+                disabled={addWord.isPending}
+              >
+                <span aria-hidden className="material-symbols-outlined text-sm">
+                  {addWord.isPending ? 'hourglass_top' : 'add'}
+                </span>
+                生词本
+              </button>
+            </div>
+            {/* 收录失败：气泡内就地提示（气泡不关闭，可直接重试） */}
+            {addWord.isError && (
+              <p role="alert" className="text-label-md text-destructive">
+                收录失败：{(addWord.error as Error).message}
+              </p>
+            )}
           </div>
         </>
       )}

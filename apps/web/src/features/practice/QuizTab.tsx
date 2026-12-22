@@ -11,7 +11,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { api } from '@/lib/api';
+import { api, type JobDTO } from '@/lib/api';
 import { quizTypeLabel } from '@/lib/quiz';
 import { INPUT_CLS, PRIMARY_BTN_SM, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 
@@ -53,11 +53,15 @@ interface WrongDTO {
   createdAt: string;
 }
 
+/** 出题任务快照：/api/jobs/:id 返回的任务字段子集（状态声明与轮询返回值共用，不各抄一份） */
+type GenJob = Pick<JobDTO, 'status' | 'progress' | 'message' | 'error'>;
+
 /**
  * 测验标签页
  * @param props.materialId 材料 id
+ * @param props.active    当前是否为激活页签（组件常驻挂载，首次激活才取数）
  */
-export function QuizTab({ materialId }: { materialId: number }) {
+export function QuizTab({ materialId, active }: { materialId: number; active: boolean }) {
   const qc = useQueryClient();
   /** 作答数组（长度与题目数一致；换卷/重新生成时随 artifactId 重置） */
   const [answers, setAnswers] = useState<Array<number | string | null>>([]);
@@ -70,12 +74,18 @@ export function QuizTab({ materialId }: { materialId: number }) {
   const [askRegen, setAskRegen] = useState(false);
   /** 生成任务 id（非空即轮询中） */
   const [genJobId, setGenJobId] = useState<string | null>(null);
-  const [genStatus, setGenStatus] = useState<{ status: string; progress: number; message: string | null } | null>(null);
+  /* 出题任务快照（见 GenJob） */
+  const [genStatus, setGenStatus] = useState<GenJob | null>(null);
+  /* 常驻挂载后首次取数推迟到页签第一次被打开：从不点开测验就不白取一份测验产物。
+     渲染期派生（不用 effect）：首次激活的那一帧就进入装载态，不闪现预渲染的「尚未出题」 */
+  const [everActive, setEverActive] = useState(active);
+  if (active && !everActive) setEverActive(true);
 
   /* 最新测验 */
   const quizQuery = useQuery({
     queryKey: ['quiz', materialId],
     queryFn: () => api<{ quiz: { artifactId: number; provider: string | null; data: QQuizData } | null; wrongCount: number }>(`/api/materials/${materialId}/quiz`),
+    enabled: everActive,
   });
 
   const questions = quizQuery.data?.quiz?.data.questions ?? [];
@@ -96,7 +106,7 @@ export function QuizTab({ materialId }: { materialId: number }) {
     let stopped = false;
     const timer = setInterval(async () => {
       try {
-        const { job } = await api<{ job: { status: string; progress: number; message: string | null } }>(`/api/jobs/${genJobId}`);
+        const { job } = await api<{ job: GenJob }>(`/api/jobs/${genJobId}`);
         if (stopped) return;
         setGenStatus(job);
         if (job.status === 'succeeded' || job.status === 'failed') {
@@ -117,11 +127,21 @@ export function QuizTab({ materialId }: { materialId: number }) {
   /* 生成新测验 */
   const generate = useMutation({
     mutationFn: () => api<{ jobId: string }>(`/api/materials/${materialId}/quiz`, { method: 'POST' }),
+    // 再次发起就清掉上一次的失败快照：否则提交期间按钮上方还挂着旧的「出题失败：…」
+    onMutate: () => setGenStatus(null),
     onSuccess: (r) => {
       setGenJobId(r.jobId);
-      setGenStatus({ status: 'queued', progress: 0, message: '出题排队中…' });
+      setGenStatus({ status: 'queued', progress: 0, message: '出题排队中…', error: null });
     },
   });
+
+  /** 交卷 / 自评后刷新测验相关缓存：演练场的错题回顾一并失效——它有 60s 新鲜窗口，
+   *  不失效的话做完一套新测验回到演练场，看到的还是交卷前的错题列表 */
+  const refreshQuizCaches = () => {
+    void qc.invalidateQueries({ queryKey: ['quiz', materialId] });
+    void qc.invalidateQueries({ queryKey: ['practice-wrong'] });
+    void qc.invalidateQueries({ queryKey: ['quiz-wrong', materialId] });
+  };
 
   /* 交卷 */
   const submit = useMutation({
@@ -133,7 +153,7 @@ export function QuizTab({ materialId }: { materialId: number }) {
     onSuccess: (r) => {
       setGrade(r);
       setSubmitted(true);
-      void qc.invalidateQueries({ queryKey: ['quiz', materialId] });
+      refreshQuizCaches();
     },
   });
 
@@ -155,7 +175,7 @@ export function QuizTab({ materialId }: { materialId: number }) {
             }
           : prev
       );
-      void qc.invalidateQueries({ queryKey: ['quiz', materialId] });
+      refreshQuizCaches();
     },
   });
 
@@ -168,10 +188,44 @@ export function QuizTab({ materialId }: { materialId: number }) {
 
   const generating = genJobId !== null;
 
+  /** 出题失败提示：任务失败（原因在 job.error）或发起失败（POST 直接 4xx）。进度卡随任务终态
+   *  卸载，失败原因由它承接；「没有测验」与「已有测验」两条渲染路径都要渲染，各早返回不嵌套三元 */
+  const renderGenError = () => {
+    if (generate.isError) {
+      return (
+        <p role="alert" className="max-w-sm text-body-sm text-destructive">
+          出题失败：{(generate.error as Error).message}
+        </p>
+      );
+    }
+    if (!generating && genStatus?.status === 'failed') {
+      return (
+        <p role="alert" className="max-w-sm text-body-sm text-destructive">
+          出题失败：{genStatus.error ?? '可重试'}
+        </p>
+      );
+    }
+    return null;
+  };
+
   /* —— 渲染 —— */
 
-  if (quizQuery.isLoading) {
+  if (!everActive || quizQuery.isLoading) {
     return <div className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</div>;
+  }
+
+  /* 装载失败：与「尚未出题」分开——装不出来 ≠ 没有，落进空态会引导用户再花一次 LLM 调用去生成 */
+  if (quizQuery.isError) {
+    return (
+      <div className="flex flex-col items-center gap-3 py-16" role="alert">
+        {/* 失败原因 */}
+        <p className="text-center text-body-sm text-destructive">测验装载失败：{(quizQuery.error as Error).message}</p>
+        {/* 重试 */}
+        <button type="button" className={SECONDARY_BTN_SM} onClick={() => void quizQuery.refetch()}>
+          重试
+        </button>
+      </div>
+    );
   }
 
   /* 无测验 / 生成中 */
@@ -183,7 +237,8 @@ export function QuizTab({ materialId }: { materialId: number }) {
         <p className="max-w-sm text-center text-body-sm text-on-surface-variant">
           AI 将基于本材料的句段命制 5 道题：2 选择 · 2 填空 · 1 问答（需在设置页配置 LLM 档案）
         </p>
-        {generating ? (
+        {/* 出题进行中：进度卡 */}
+        {generating && (
           <div className="w-full max-w-sm rounded-[8px] bg-surface-container-lowest p-4 shadow-sm">
             <p className="text-label-md text-ochre">{genStatus?.message ?? '出题中…'}</p>
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-container-highest">
@@ -192,9 +247,12 @@ export function QuizTab({ materialId }: { materialId: number }) {
                 style={{ width: `${Math.max(5, (genStatus?.progress ?? 0) * 100)}%` }}
               />
             </div>
-            {genStatus?.status === 'failed' && <p className="mt-2 text-body-sm text-destructive">出题失败，可重试</p>}
           </div>
-        ) : (
+        )}
+        {/* 出题失败提示（任务失败 / 发起失败） */}
+        {renderGenError()}
+        {/* 生成 / 重新生成 */}
+        {!generating && (
           <button
             onClick={() => generate.mutate()}
             disabled={generate.isPending}
@@ -234,6 +292,9 @@ export function QuizTab({ materialId }: { materialId: number }) {
           错题 {quizQuery.data.wrongCount}
         </button>
       </header>
+
+      {/* 出题失败提示：已有测验时走卷头「重新出题」，失败后页面仍是这一支，提示要在这里承接 */}
+      {renderGenError()}
 
       {/* 成绩条（交卷后；问答自评会实时更新） */}
       {grade && (
@@ -340,6 +401,13 @@ export function QuizTab({ materialId }: { materialId: number }) {
           </article>
         );
       })}
+
+      {/* 交卷失败：就地提示（作答保留，可直接重试） */}
+      {submit.isError && (
+        <p role="alert" className="text-body-sm text-destructive">
+          交卷失败：{(submit.error as Error).message}
+        </p>
+      )}
 
       {/* 交卷 / 重做 */}
       {!submitted ? (

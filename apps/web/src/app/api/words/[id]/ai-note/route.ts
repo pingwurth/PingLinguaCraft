@@ -4,7 +4,7 @@
 
 import { NextResponse } from 'next/server';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
-import { AI_NOTE_JOB } from '@/lib/server/stale-pending';
+import { AI_NOTE_JOB } from '@/lib/jobs/types';
 import { parseIdParam } from '@/lib/server/params';
 
 export const runtime = 'nodejs';

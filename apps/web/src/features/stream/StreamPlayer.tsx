@@ -25,6 +25,7 @@ import { PLAYER_RATES, RESUME_SEEK_MIN_MS, clampSeekMs, resolveResumeSeekMs } fr
 import { api, type CueDTO, type StreamQueueItem } from '@/lib/api';
 import { fmtClock } from '@/lib/format';
 import { SECONDARY_BTN_SM } from '@/lib/ui-classes';
+import { scrollWithinToCenter } from '@/features/player/scroll';
 
 /**
  * 语流播放器
@@ -235,10 +236,16 @@ export function StreamPlayer({ queue }: { queue: StreamQueueItem[] }) {
     m.currentTime = clampSeekMs(((e.clientX - rect.left) / rect.width) * d, m.duration) / 1000;
   };
 
-  /* ---------- 字幕瀑布：激活句居中滚动 ---------- */
+  /* ---------- 字幕瀑布：激活句在容器内居中滚动 ---------- */
+  const waterfallRef = useRef<HTMLDivElement | null>(null);
   const activeSentenceRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    activeSentenceRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    // 只滚瀑布容器：scrollIntoView 会向所有可滚祖先冒泡——首屏句靠顶、容器内滚不到位时
+    // 会把整页顶起（桌面端顶栏被顶出视口 32px）。算法与双语精读的跟播滚动共用单源
+    const box = waterfallRef.current;
+    const el = activeSentenceRef.current;
+    if (!box || !el) return;
+    scrollWithinToCenter(box, el);
   }, [activeCueIndex]);
 
   const duration = durationMs || 1;
@@ -317,6 +324,7 @@ export function StreamPlayer({ queue }: { queue: StreamQueueItem[] }) {
 
       {/* ===== 字幕瀑布（滚动主体；确定视口高度内部滚动，上下边缘渐隐遮罩） ===== */}
       <div
+        ref={waterfallRef}
         className="relative h-[48dvh] overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:h-[60dvh] [mask-image:linear-gradient(to_bottom,transparent,black_12%,black_88%,transparent)]"
       >
         <div className="flex min-h-full flex-col justify-center gap-4 py-10">

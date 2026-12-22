@@ -7,7 +7,7 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import { favorites } from '@/lib/db/schema';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
-import { AI_ANALYSIS_JOB } from '@/lib/server/stale-pending';
+import { AI_ANALYSIS_JOB } from '@/lib/jobs/types';
 import { parseIdParam, readJsonBody } from '@/lib/server/params';
 
 export const runtime = 'nodejs';

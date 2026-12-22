@@ -8,7 +8,7 @@ import { and, eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import { cues, favorites } from '@/lib/db/schema';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
-import { AI_ANALYSIS_JOB } from '@/lib/server/stale-pending';
+import { AI_ANALYSIS_JOB } from '@/lib/jobs/types';
 import { favoriteSnapshotOf } from '@/lib/server/favorites';
 import { parseIdParam } from '@/lib/server/params';
 

@@ -9,6 +9,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import { aiArtifacts, words } from '@/lib/db/schema';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
+import { WORD_PAYLOAD_KEY } from '@/lib/jobs/types';
 import { parseIdParam } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
@@ -38,7 +39,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
   }
 
-  const jobId = createJob({ type: 'deep_card', payload: { wordId } });
+  const jobId = createJob({ type: 'deep_card', payload: { [WORD_PAYLOAD_KEY]: wordId } });
   startPipeline(jobId);
   return NextResponse.json({ jobId }, { status: 202 });
 }

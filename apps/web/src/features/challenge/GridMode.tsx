@@ -78,7 +78,9 @@ export function GridMode({
 
   /** 拼装槽词块配色（不嵌套三元）：未判分 = 中性描边；判分后逐位对错（竹青 / 破红） */
   const slotCls = (ti: number, pos: number): string => {
-    if (checked !== true) return 'border-surface-container-high text-on-surface';
+    // 只有「未判分」才回中性：判错（false）同样要逐位比对——否则破红分支永远走不到，
+    // 反馈文案说「红块处不对」而槽里全是中性描边
+    if (checked === null) return 'border-surface-container-high text-on-surface';
     return (tiles[ti] ?? '').toLowerCase() === (words[pos] ?? '').toLowerCase()
       ? 'border-shell-bamboo text-shell-bamboo'
       : 'border-destructive text-destructive';

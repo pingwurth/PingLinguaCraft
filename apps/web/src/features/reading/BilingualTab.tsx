@@ -25,6 +25,7 @@ import { InlineConfirm } from '@/components/InlineConfirm';
 import { usePlayer } from '@/features/player/store';
 import { api, type CueDTO, type MaterialDetail } from '@/lib/api';
 import { FOCUSABLE_SELECTOR } from '@/lib/focus';
+import { scrollWithinToCenter } from '@/features/player/scroll';
 import { INPUT_CLS, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 import {
   IMPORT_SUBTITLES_WARNING,
@@ -112,18 +113,14 @@ export function BilingualTab({
   const editingRef = useRef<number | null>(editingId);
   editingRef.current = editingId;
 
-  /** 跟播滚动：激活句在列表容器内居中（scrollIntoView 会连滚页面等全部
-   *  可滚祖先、把整页顶飞，故改为容器内 scrollTo） */
+  /** 跟播滚动：激活句在列表容器内居中（只滚列表容器、不动整页；算法与语流瀑布共用单源） */
   const scrollActiveIntoView = useCallback(() => {
     const idx = usePlayer.getState().activeCueIndex;
     if (!followRef.current || editingRef.current !== null || idx < 0) return;
     const c = listRef.current;
     const el = c?.querySelector<HTMLElement>(`[data-cue-idx="${idx}"]`);
     if (!c || !el) return;
-    const cRect = c.getBoundingClientRect();
-    const eRect = el.getBoundingClientRect();
-    const delta = eRect.top - cRect.top - (c.clientHeight - el.clientHeight) / 2;
-    c.scrollTo({ top: c.scrollTop + delta, behavior: 'smooth' });
+    scrollWithinToCenter(c, el);
   }, []);
 
   /* 切句跟播：激活句/开关/编辑态变化时滚动；用户浏览让位期内
@@ -649,7 +646,7 @@ function CueRow({
           {cue.textZh && <p className="mt-0.5 pl-10 text-body-sm leading-relaxed text-on-surface-variant">{cue.textZh}</p>}
         </button>
         {/* 行操作：编辑入口（hover 常显，移动端点行首） */}
-        <div className="mt-1 flex items-center justify-end gap-2 text-label-md opacity-0 transition-opacity group-hover:opacity-100 max-md:opacity-60">
+        <div className="mt-1 flex items-center justify-end gap-2 text-label-md opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 max-md:opacity-60">
           {cue.isEdited && <span className="mr-auto text-outline">已纠错</span>}
           <button onClick={onEdit} className="text-on-surface-variant hover:text-shell-seal">
             编辑
