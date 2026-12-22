@@ -22,7 +22,7 @@ import { api, type Collection, type JobDTO, type ProviderDTO } from '@/lib/api';
 import { FOCUSABLE_SELECTOR } from '@/lib/focus';
 import { COLLECTION_NAME_MAX, SUBTITLE_MAX_BYTES, SUBTITLE_MAX_ERROR } from '@/lib/limits';
 import { progressTone } from '@/lib/format';
-import { INPUT_CLS, OUTLINE_SEAL_BTN_SM } from '@/lib/ui-classes';
+import { INPUT_CLS, OUTLINE_SEAL_BTN_SM, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 
 /** 导入路径 tab */
 type ImportKind = 'file' | 'link' | 'text';
@@ -382,7 +382,7 @@ function ImportWizard() {
             <p role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-body-sm text-destructive">
               材料集列表装载失败：{collections.error.message}
               {/* 重试 */}
-              <button type="button" className={OUTLINE_SEAL_BTN_SM} onClick={() => void collections.refetch()}>
+              <button type="button" className={SECONDARY_BTN_SM} onClick={() => void collections.refetch()}>
                 重试
               </button>
             </p>

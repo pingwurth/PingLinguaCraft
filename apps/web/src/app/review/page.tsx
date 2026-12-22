@@ -40,12 +40,13 @@ interface QueueResp {
   stats: { totalWords: number; dueCount: number; newCount: number };
 }
 
-/** 从 AI 笔记里抽「释义」首行（粗解析，够用） */
+/** 从 AI 笔记里抽「释义」首行（粗解析，够用）。题干按纯文本展示，所以列表符与粗体标记都要去掉：
+ *  列表符只在后面跟空白时才算（否则「**n.**」的粗体起始会被当成列表符吃掉一个星号） */
 function extractMeaning(aiNote: string | null): string | null {
   if (!aiNote) return null;
   const m = aiNote.match(/##\s*释义\s*\n+([\s\S]*?)(?:\n\n|\n##|$)/);
   if (!m) return null;
-  const line = m[1]!.trim().split('\n')[0]!.replace(/^[-*]\s*/, '');
+  const line = m[1]!.trim().split('\n')[0]!.replace(/^[-*]\s+/, '').replace(/\*\*/g, '').trim();
   return line.length > 2 ? line.slice(0, 60) : null;
 }
 
