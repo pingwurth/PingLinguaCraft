@@ -40,13 +40,14 @@ interface QueueResp {
   stats: { totalWords: number; dueCount: number; newCount: number };
 }
 
-/** 从 AI 笔记里抽「释义」首行（粗解析，够用）。题干按纯文本展示，所以列表符与粗体标记都要去掉：
- *  列表符只在后面跟空白时才算（否则「**n.**」的粗体起始会被当成列表符吃掉一个星号） */
+/** 从 AI 笔记里抽「释义」首行（粗解析，够用）。题干按纯文本展示，所以粗体标记与列表符都要去掉：
+ *  先去粗体标记再去列表符——反过来做的话，要么把「**n.**」的粗体起始当成列表符吃掉一个星号，
+ *  要么得要求列表符后面必有空白，「-n.」这种无空格的列表符就漏了 */
 function extractMeaning(aiNote: string | null): string | null {
   if (!aiNote) return null;
   const m = aiNote.match(/##\s*释义\s*\n+([\s\S]*?)(?:\n\n|\n##|$)/);
   if (!m) return null;
-  const line = m[1]!.trim().split('\n')[0]!.replace(/^[-*]\s+/, '').replace(/\*\*/g, '').trim();
+  const line = m[1]!.trim().split('\n')[0]!.replace(/\*\*/g, '').replace(/^[-*]\s*/, '').trim();
   return line.length > 2 ? line.slice(0, 60) : null;
 }
 
