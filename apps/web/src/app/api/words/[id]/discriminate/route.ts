@@ -9,7 +9,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import { aiArtifacts, words } from '@/lib/db/schema';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
-import { WORD_PAYLOAD_KEY } from '@/lib/jobs/types';
+import { DISCRIMINATE_JOB } from '@/lib/jobs/types';
 import { DiscriminateSchema, type Discriminate } from '@/lib/manualCard';
 import { parseIdParam, readJsonBody } from '@/lib/server/params';
 
@@ -75,7 +75,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (parseDiscriminate(exist?.contentMd)) return NextResponse.json({ cached: true });
   }
 
-  const jobId = createJob({ type: 'discriminate', payload: { [WORD_PAYLOAD_KEY]: wordId } });
+  const jobId = createJob({ type: DISCRIMINATE_JOB.type, payload: { [DISCRIMINATE_JOB.payloadKey]: wordId } });
   startPipeline(jobId);
   return NextResponse.json({ jobId }, { status: 202 });
 }

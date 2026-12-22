@@ -14,6 +14,9 @@ import { api } from '@/lib/api';
 import { CATEGORY_NAME_MAX } from '@/lib/limits';
 import { INPUT_CLS, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 
+/** 失败提示文案（页内各处同一拼法：<操作>失败：<原因>） */
+const failText = (label: string, err: unknown) => `${label}失败：${err instanceof Error ? err.message : String(err)}`;
+
 /** 分类形态 */
 interface CategoryDTO {
   id: number;
@@ -55,7 +58,7 @@ export default function FavoritesPage() {
   /** 记下某张卡某一步操作的失败信息（带操作名：改分类与重新解析共用一个槽位，
    *  只放服务端原文的话分不清是哪一步失败） */
   const noteOpError = (id: number, label: string, err: unknown) =>
-    setOpError((prev) => ({ ...prev, [id]: `${label}失败：${err instanceof Error ? err.message : String(err)}` }));
+    setOpError((prev) => ({ ...prev, [id]: failText(label, err) }));
   /** 清掉某张卡的操作失败信息（操作成功或再次发起时；不留空串键） */
   const clearOpError = (id: number) =>
     setOpError((prev) => {
@@ -123,7 +126,7 @@ export default function FavoritesPage() {
     if (list.isError) return (
       /* 装载失败（失败 ≠ 尚无藏句） */
       <p className="py-16 text-center text-body-sm text-destructive">
-        句藏装载失败：{list.error.message}
+        {failText('句藏装载', list.error)}
       </p>
     );
     if (favs.length === 0) return (
@@ -299,7 +302,7 @@ export default function FavoritesPage() {
           {/* 建分类失败就地提示（空名 / 重名 / 网络错误） */}
           {createCat.isError && (
             <p role="alert" className="w-full text-label-md text-destructive">
-              分类创建失败：{createCat.error.message}
+              {failText('分类创建', createCat.error)}
             </p>
           )}
         </div>

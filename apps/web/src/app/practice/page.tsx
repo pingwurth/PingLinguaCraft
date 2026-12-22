@@ -173,16 +173,13 @@ export default function PracticePage() {
   const renderWrong = () => {
     // 错题查询依赖材料列表：列表失败 / 在途时它是禁用态（isLoading=false、data 为空），
     // 不拦就会落进下面的「没有错题记录」——把「装不出来」说成「没有」
-    if (recent.isError) return (
+    // 判据是「没有数据」而不是 isError：列表到手后的后台重取失败也会置 isError，那时缓存还在、照常可答
+    if (recent.isError && !recent.data) return (
       /* 材料列表失败：说明错题不可用的原因 */
       <p className="p-3 text-center text-body-sm text-destructive">材料列表装载失败，错题暂不可用</p>
     );
-    if (!recent.data) return (
-      /* 材料列表在途：错题查询尚未启用，先给装载提示（不留一片空白） */
-      <p className="p-3 text-center text-body-sm text-on-surface-variant">错题装载中…</p>
-    );
-    if (recentWrong.isLoading) return (
-      /* 装载中 */
+    if (!recent.data || recentWrong.isLoading) return (
+      /* 装载中（材料列表在途时错题查询尚未启用，同样走这里，不留一片空白） */
       <p className="p-3 text-center text-body-sm text-on-surface-variant">错题装载中…</p>
     );
     if (recentWrong.isError) return (

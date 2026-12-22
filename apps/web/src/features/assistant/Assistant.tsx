@@ -86,6 +86,8 @@ function AssistantDrawer() {
   const resizeRef = useRef<{ startX: number; startW: number } | null>(null);
   /* 最近一次拖宽结束的时刻：拖出抽屉后松手时 click 会落到遮罩上，遮罩据此忽略这次 click */
   const resizeEndRef = useRef(0);
+  /* 贴底跟随标记：距底 < 80px 时为 true；用户往上翻看后为 false，新内容不再把人拽回 */
+  const stickToBottomRef = useRef(true);
   /* 流式中止器：组件真正卸载（应用拆链）时中止在飞请求，防卸载后 setState */
   const abortRef = useRef<AbortController | null>(null);
   useEffect(() => () => abortRef.current?.abort(), []);
@@ -222,8 +224,6 @@ function AssistantDrawer() {
     },
   });
 
-  /* 贴底跟随标记：距底 < 80px 时为 true；用户往上翻看后为 false，新内容不再把人拽回 */
-  const stickToBottomRef = useRef(true);
   /* 自动滚底：盯消息区的 DOM 变化而不是 messages——每条消息的 MarkdownView 有挂载门，
      真实内容晚一次提交才出现，按 messages 触发时量到的还是占位高度（流结束定格、
      长引用上屏后消息区不贴底）。抽屉打开后才挂观察器（关闭时消息区不在 DOM 里）；

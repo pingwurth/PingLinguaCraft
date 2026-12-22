@@ -14,7 +14,8 @@ export const runtime = 'nodejs';
 /**
  * POST —— Body: { capability, endpointUrl?, apiKey?, model?, params?, profileId? }
  * params 随表单透传（LLM 的 apiFormat 等，测试与实际调用走同一格式分发）
- * 返回 { ok, detail }（detail 为模型回复或错误信息）
+ * 返回 { ok, detail }（detail 为模型回复或错误信息）；失败时另带 error（= detail，502）——
+ * 客户端错误契约只认 { error }，不带的话界面只能显示「请求失败 502」
  */
 export async function POST(request: Request) {
   const body = await readJsonBody<{

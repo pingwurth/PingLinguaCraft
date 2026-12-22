@@ -15,6 +15,12 @@ export const WORD_PAYLOAD_KEY = 'wordId' as const;
 /** 单词 AI 笔记任务：载荷 { wordId } */
 export const AI_NOTE_JOB = { type: 'ai_note', payloadKey: WORD_PAYLOAD_KEY } as const;
 
+/** 深学卡任务（载荷同单词类：{ wordId }） */
+export const DEEP_CARD_JOB = { type: 'deep_card', payloadKey: WORD_PAYLOAD_KEY } as const;
+
+/** 辨析矩阵任务（载荷同单词类：{ wordId }） */
+export const DISCRIMINATE_JOB = { type: 'discriminate', payloadKey: WORD_PAYLOAD_KEY } as const;
+
 /** 解析任务载荷（键名取自常量：改键名时读取处与这里同时报编译错；值经 JSON 往返，管线入口再校验） */
 export type FavoriteAnalysisPayload = { [AI_ANALYSIS_JOB.payloadKey]: unknown };
 

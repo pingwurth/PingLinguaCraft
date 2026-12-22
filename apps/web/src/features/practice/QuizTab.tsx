@@ -214,8 +214,9 @@ export function QuizTab({ materialId, active }: { materialId: number; active: bo
     return <div className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</div>;
   }
 
-  /* 装载失败：与「尚未出题」分开——装不出来 ≠ 没有，落进空态会引导用户再花一次 LLM 调用去生成 */
-  if (quizQuery.isError) {
+  /* 装载失败：与「尚未出题」分开——装不出来 ≠ 没有，落进空态会引导用户再花一次 LLM 调用去生成。
+     只在没有可用缓存时接管：交卷后的后台重取偶发失败时缓存还在，整屏报错会把刚判完的卷面冲掉 */
+  if (quizQuery.isError && !quizQuery.data) {
     return (
       <div className="flex flex-col items-center gap-3 py-16" role="alert">
         {/* 失败原因 */}

@@ -18,7 +18,15 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { AI_ANALYSIS_JOB, AI_NOTE_JOB, WORD_PAYLOAD_KEY, type FavoriteAnalysisPayload, type WordJobPayload } from './types';
+import {
+  AI_ANALYSIS_JOB,
+  AI_NOTE_JOB,
+  DEEP_CARD_JOB,
+  DISCRIMINATE_JOB,
+  WORD_PAYLOAD_KEY,
+  type FavoriteAnalysisPayload,
+  type WordJobPayload,
+} from './types';
 import { and, eq, sql } from 'drizzle-orm';
 import {
   segmentWords,
@@ -484,10 +492,10 @@ async function runPipeline(jobId: string): Promise<void> {
       case 'ai_level':
         await aiLevelPipeline(jobId, job.cueId!);
         break;
-      case 'deep_card':
+      case DEEP_CARD_JOB.type:
         await deepCardPipeline(jobId, JSON.parse(job.payloadJson ?? '{}'));
         break;
-      case 'discriminate':
+      case DISCRIMINATE_JOB.type:
         await discriminatePipeline(jobId, JSON.parse(job.payloadJson ?? '{}'));
         break;
       case 'model_download':
@@ -1115,7 +1123,7 @@ async function runWordArtifactPipeline<T>(
     doneMessage: string;
   },
 ): Promise<void> {
-  const wordId = parsePayloadId(payload, WORD_PAYLOAD_KEY);
+  const wordId = parsePayloadId(payload, WORD_PAYLOAD_KEY); // 骨架被深学卡 / 辨析共用，键取单词类通用键
   const db = getDb();
   const word = db.select().from(wordsTable).where(eq(wordsTable.id, wordId)).all()[0];
   if (!word) throw new Error('单词不存在');
