@@ -509,7 +509,8 @@ engine 三路由无 4xx：GET /api/engine 引擎离线回 `200 {healthy:false, c
   2. `curl -s -X POST $BASE/api/materials/999999/retranslate -d '{}'`
   3. `curl -s -X POST $BASE/api/materials/$FX_M2/restt -d '[1,2]'`
 - 预期：
-  - 步骤 1/2 均 `400 {"error":"参数非法"}`（id 闸先行；不存在 id 不另给 404）
+  - 步骤 1 `400 {"error":"参数非法"}`（id 闸先行）
+  - 步骤 2 `404 {"error":"材料不存在"}`（修订：首轮实测为 500——D-018，不查材料是否存在就建任务、撞外键；修复后建任务前先查「存在且未软删」，已软删的材料同样 404。`quiz`、`subtitles` 两个路由同口径）
   - 步骤 3 `202 {"jobId":"<uuid>"}`——⚠ 预埋疑点：任务型路由对非法 JSON body 静默容忍（`request.json().catch(()=>({}))`），与 readJsonBody 路由口径不同；步骤 3 建的任务会失败收场，测试后经 stop/重跑无害。
 
 ### TC-S16-031 句段 PATCH 数值字段闸

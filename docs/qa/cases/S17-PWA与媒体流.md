@@ -73,17 +73,17 @@
 - 功能点：F-S17-04 媒体流        需求：#4
 - 类型：功能   优先级：P0   端：D
 - 前置：**必须 next start**；`<id>` = REAL-M13（只读）。
-- 步骤：`curl -s -D - -o /dev/null $BASE/api/media/<id>`
+- 步骤：`curl -s -D - -o /tmp/plc-media.bin $BASE/api/media/<id>`；`wc -c < /tmp/plc-media.bin`
 - 预期：
-  - `200`；`Content-Length` = 文件字节数 `<size>`；`Accept-Ranges: bytes`；`Content-Type` 为该材料的 mediaMime；`Cache-Control: private, max-age=3600`
-  - body 完整可下载（`curl -o` 后字节数 = Content-Length）。
+  - `200`；`Accept-Ranges: bytes`；`Content-Type` 为该材料的 mediaMime；`Cache-Control: private, max-age=3600`（不带 `Content-Length`：Next 15.5 转发 Route Handler 响应时剥除该头并改为流式，属框架约束——D-095，修复方案拍板项 3 采纳 A；长度一律以 body 实际字节数断言）
+  - body 完整可下载：字节数 = 文件字节数 `<size>`。
 
 ### TC-S17-009 Range `bytes=0-` 与 8MB 分片钳制
 - 功能点：F-S17-04 媒体流        需求：#4
 - 类型：功能   优先级：P0   端：D
 - 前置：同 TC-008，且 `<size>` > 8MB（REAL-M13 视频满足；否则换任一 >8MB 夹具媒体）。
-- 步骤：`curl -s -D - -o /dev/null -H 'Range: bytes=0-' $BASE/api/media/<id>`
-- 预期：`206`；`Content-Range: bytes 0-8388607/<size>`（结束位钳到 start+8MB-1）；`Content-Length: 8388608`；`Accept-Ranges: bytes`。
+- 步骤：`curl -s -D - -o /tmp/plc-media.bin -H 'Range: bytes=0-' $BASE/api/media/<id>`；`wc -c < /tmp/plc-media.bin`
+- 预期：`206`；`Content-Range: bytes 0-8388607/<size>`（结束位钳到 start+8MB-1）；body 字节数 = 8388608；`Accept-Ranges: bytes`（不带 `Content-Length`：Next 15.5 转发 Route Handler 响应时剥除该头并改为流式，属框架约束——D-095，修复方案拍板项 3 采纳 A；长度一律以 body 实际字节数断言）。
 
 ### TC-S17-010 Range `bytes=100-199` 精确区间
 - 功能点：F-S17-04 媒体流        需求：#4
@@ -104,8 +104,8 @@
 ### TC-S17-012 后缀区间 `bytes=-500`
 - 功能点：F-S17-04 媒体流        需求：#4
 - 类型：功能   优先级：P1   端：D
-- 步骤：`curl -s -D - -o /dev/null -H 'Range: bytes=-500' $BASE/api/media/<id>`
-- 预期：`206`；`Content-Range: bytes <size-500>-<size-1>/<size>`；`Content-Length: 500`（后缀锚定文件尾；后缀长度超 8MB 时只保留最后 8MB，`bytes=-99999999` → Content-Range 起点为 `<size-8388608>`，待实测确认边界）。
+- 步骤：`curl -s -D - -o /tmp/plc-media.bin -H 'Range: bytes=-500' $BASE/api/media/<id>`；`wc -c < /tmp/plc-media.bin`
+- 预期：`206`；`Content-Range: bytes <size-500>-<size-1>/<size>`；body 字节数 = 500（不带 `Content-Length`：Next 15.5 转发 Route Handler 响应时剥除该头并改为流式，属框架约束——D-095，修复方案拍板项 3 采纳 A；长度一律以 body 实际字节数断言）（后缀锚定文件尾；后缀长度超 8MB 时只保留最后 8MB，`bytes=-99999999` → Content-Range 起点为 `<size-8388608>`，待实测确认边界）。
 
 ### TC-S17-013 多区间 / 倒置 / 缺长度 → 200 全量
 - 功能点：F-S17-04 媒体流        需求：#4
@@ -114,7 +114,7 @@
   1. `curl -s -D - -o /dev/null -H 'Range: bytes=0-1,5-9' $BASE/api/media/<id>`
   2. `-H 'Range: bytes=5-1'`（倒置）；`-H 'Range: bytes=-'`（缺长度）；`-H 'Range: chunks=0-1'`（单位不符）
 - 预期：
-  - 均 `200` 全量（语法非法忽略 Range，而非 416/多部分 206），`Content-Length` = `<size>`，`Accept-Ranges: bytes`
+  - 均 `200` 全量（语法非法忽略 Range，而非 416/多部分 206），body 字节数 = `<size>`，`Accept-Ranges: bytes`（不带 `Content-Length`：Next 15.5 转发 Route Handler 响应时剥除该头并改为流式，属框架约束——D-095，修复方案拍板项 3 采纳 A；长度一律以 body 实际字节数断言）
   - ⚠ 预埋疑点：单区间实现按 RFC 9110 对多区间降级为全量；若客户端（某些播放器）依赖 multipart/byteranges 会拿不到分段——当前无此消费方，行为符合设计。
 
 ### TC-S17-014 HEAD 请求
@@ -124,7 +124,7 @@
   1. `curl -s -I $BASE/api/media/<id>`
   2. `curl -s -I -H 'Range: bytes=0-99' $BASE/api/media/<id>`
 - 预期：
-  - 步骤 1 `200`，响应头与 TC-008 一致（Content-Length/Accept-Ranges/Content-Type），无 body
+  - 步骤 1 `200`，响应头与 TC-008 一致（Accept-Ranges/Content-Type；同样不带 Content-Length），无 body
   - 步骤 2 预期 `206` + `Content-Range: bytes 0-99/<size>` 且无 body（Next route handler 由 GET 派生 HEAD，Range 头是否被派生路径保留——待实测确认；若回 200 全量头则记录为已知限制）。
 
 ### TC-S17-015 TTS 版本化缓存链
