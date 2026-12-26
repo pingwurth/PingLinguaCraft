@@ -12,7 +12,6 @@
 import { useState } from 'react';
 import type { ShadowScoreDTO, SpeechEvalWord } from '@pinglc/core';
 import { api } from '@/lib/api';
-import { errMsg } from '@/lib/format';
 import type { CueDTO } from '@/lib/api';
 import { useRecorder } from '@/features/practice/useRecorder';
 import { playSentenceOnce, stopPlayback } from '@/features/practice/playUtils';
@@ -93,7 +92,8 @@ export function ShadowMode({
         if (!resp.ok || data.error) throw new Error(data.error ?? '评分失败');
         setResult(data);
       } catch (err) {
-        setError(`评分失败：${errMsg(err)}`);
+        // 场景兜底文案保留不加前缀：服务端可能回同名「评分失败」，叠词反而难读（QA TC-S07-020 按原文契约）
+        setError(err instanceof Error && err.message ? err.message : '评分失败');
       } finally {
         setScoring(false);
       }

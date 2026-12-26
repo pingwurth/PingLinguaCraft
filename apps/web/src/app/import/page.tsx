@@ -313,12 +313,14 @@ function ImportWizard() {
 
   const pending = upload.isPending || link.isPending || textImport.isPending;
 
-  /** 清三路提交的残留错误（不动在途提交、不动提示性错误）：页签切换与同页签新提示共用 */
+  /** 清提交残留错误（三路 + 建卷；不动在途提交——reset 会让 isPending 翻假解除禁用、
+      不动提示性错误）：页签切换与同页签新提示共用 */
   const resetSubmitErrors = () => {
-    if (upload.isPending || link.isPending || textImport.isPending) return;
+    if (pending || createCollection.isPending) return;
     upload.reset();
     link.reset();
     textImport.reset();
+    createCollection.reset();
   };
 
   /** 切换导入路径页签：清掉上一路径残留的提交错误与提示——mutation.error 会一直挂到
@@ -329,7 +331,6 @@ function ImportWizard() {
     setKind(k);
     if (pending || createCollection.isPending) return;
     resetSubmitErrors();
-    createCollection.reset();
     setNoticeError(null);
   };
 
@@ -524,9 +525,9 @@ function ImportWizard() {
               if (f && f.size > SUBTITLE_MAX_BYTES) {
                 e.target.value = '';
                 setSubtitleFile(null);
-                // 先清同页签残留的提交错误：bannerError 优先取提交错误，不清的话
-                // 这条超限提示会被旧提交错误顶住、永远不可见（非在途才 reset，在途不动）
-                if (!pending) resetSubmitErrors();
+                // 先清同页签残留的提交错误（含建卷）：bannerError 优先取提交错误，不清的话
+                // 这条超限提示会被旧提交错误顶住、永远不可见（在途守卫在助手内）
+                resetSubmitErrors();
                 setNoticeError(SUBTITLE_MAX_ERROR);
                 return;
               }

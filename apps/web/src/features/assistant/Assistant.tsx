@@ -204,7 +204,7 @@ function AssistantDrawer() {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       setMessages((prev) => [
         ...prev,
-        { id: `e-${Date.now()}`, role: 'assistant', contentMd: `⚠️ ${err instanceof Error ? err.message : '对话失败'}` },
+        { id: `e-${Date.now()}`, role: 'assistant', contentMd: `⚠️ 对话失败：${errMsg(err)}` },
       ]);
     } finally {
       // 异常路径释放 reader（服务端 evt.error 直接 throw 跳出循环，底层连接悬到 GC）

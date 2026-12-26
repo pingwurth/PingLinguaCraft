@@ -9,6 +9,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { getDb, MEDIA_ROOT } from '@/lib/db';
 import { collections, cues, jobs, learningProgress, materials, recordings } from '@/lib/db/schema';
 import { isReqPosInt, liveMaterial, materialNotFoundResponse, parseIdParam, readJsonBody } from '@/lib/server/params';
+import { ACTIVE_JOB_STATUSES } from '@/lib/jobs/types';
 
 export const runtime = 'nodejs';
 
@@ -60,7 +61,7 @@ function countActiveJobs(executor: Pick<ReturnType<typeof getDb>, 'select'>, pid
   const busy = executor
     .select({ n: sql<number>`count(*)` })
     .from(jobs)
-    .where(and(eq(jobs.materialId, pid), inArray(jobs.status, ['queued', 'running'])))
+    .where(and(eq(jobs.materialId, pid), inArray(jobs.status, [...ACTIVE_JOB_STATUSES])))
     .all()[0]!.n;
   // 句级任务（restt_cue）不带 material_id，但其 cue_id 列可关联 cues 判定
   // 归属：单句重 STT 同样往材料目录写切片产物，迁移同样要挡（SQL 侧
@@ -69,7 +70,7 @@ function countActiveJobs(executor: Pick<ReturnType<typeof getDb>, 'select'>, pid
     .select({ n: sql<number>`count(*)` })
     .from(jobs)
     .innerJoin(cues, eq(cues.id, jobs.cueId))
-    .where(and(eq(jobs.type, 'restt_cue'), inArray(jobs.status, ['queued', 'running']), eq(cues.materialId, pid)))
+    .where(and(eq(jobs.type, 'restt_cue'), inArray(jobs.status, [...ACTIVE_JOB_STATUSES]), eq(cues.materialId, pid)))
     .all()[0]!.n;
   return busy + cueBusy;
 }

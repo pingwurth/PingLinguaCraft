@@ -3,6 +3,7 @@
  */
 
 import { parseIdParam } from '@/lib/server/params';
+import { ACTIVE_JOB_STATUSES } from '@/lib/jobs/types';
 import { NextResponse } from 'next/server';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
@@ -53,7 +54,7 @@ export async function GET(request: Request) {
         .limit(20)
         .all()
     : base
-        .where(inArray(jobs.status, ['queued', 'running']))
+        .where(inArray(jobs.status, [...ACTIVE_JOB_STATUSES]))
         .orderBy(desc(jobs.createdAt))
         .limit(50)
         .all();

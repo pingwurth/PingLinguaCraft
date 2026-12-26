@@ -18,6 +18,9 @@ export const AI_NOTE_JOB = { type: 'ai_note', payloadKey: WORD_PAYLOAD_KEY } as 
 /** 深学卡任务（载荷同单词类：{ wordId }） */
 export const DEEP_CARD_JOB = { type: 'deep_card', payloadKey: WORD_PAYLOAD_KEY } as const;
 
+/** 模型下载任务（设置页「下载模型」；暂无载荷键，载荷经引擎提交直传） */
+export const MODEL_DOWNLOAD_JOB = { type: 'model_download' } as const;
+
 /** 辨析矩阵任务（载荷同单词类：{ wordId }） */
 export const DISCRIMINATE_JOB = { type: 'discriminate', payloadKey: WORD_PAYLOAD_KEY } as const;
 

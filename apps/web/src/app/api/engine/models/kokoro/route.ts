@@ -9,6 +9,7 @@
 
 import { NextResponse } from 'next/server';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
+import { MODEL_DOWNLOAD_JOB } from '@/lib/jobs/types';
 
 export const runtime = 'nodejs';
 
@@ -17,7 +18,7 @@ export const runtime = 'nodejs';
  * 返回 { jobId }（客户端轮询 /api/jobs/:id）
  */
 export async function POST() {
-  const jobId = createJob({ type: 'model_download', payload: { engine: 'kokoro' } });
+  const jobId = createJob({ type: MODEL_DOWNLOAD_JOB.type, payload: { engine: 'kokoro' } });
   startPipeline(jobId);
   return NextResponse.json({ jobId });
 }

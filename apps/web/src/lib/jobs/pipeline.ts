@@ -38,7 +38,7 @@ import {
 import type { z } from 'zod';
 import { getDb, MEDIA_ROOT } from '@/lib/db';
 import { isReqPosInt } from '@/lib/server/params';
-import { ACTIVE_JOB_STATUSES } from '@/lib/jobs/types';
+import { ACTIVE_JOB_STATUSES, MODEL_DOWNLOAD_JOB } from '@/lib/jobs/types';
 import {
   cues as cuesTable,
   favorites as favoritesTable,
@@ -151,7 +151,7 @@ export function recoverStaleJobs(): void {
   const rows = db
     .select({ id: jobsTable.id })
     .from(jobsTable)
-    .where(inArray(jobsTable.status, ACTIVE_JOB_STATUSES))
+    .where(inArray(jobsTable.status, [...ACTIVE_JOB_STATUSES]))
     .all();
   for (const row of rows) {
     if (!_inflight.has(row.id)) {
@@ -447,7 +447,7 @@ async function probeMaterial(mediaAbsPath: string, materialId: number): Promise<
 async function modelDownloadPipeline(jobId: string, payload: { engine?: string }): Promise<void> {
   const target = payload.engine ?? 'kokoro';
   updateJob(jobId, { progress: 0, message: `准备下载 ${target} 模型…` });
-  const engineJob = await engineSubmitJob('model_download', { engine: target });
+  const engineJob = await engineSubmitJob(MODEL_DOWNLOAD_JOB.type, { engine: target });
   updateJob(jobId, { engineJobId: engineJob.id });
   await engineAwaitJob(engineJob.id, {
     onProgress: (s) => updateJob(jobId, { progress: s.progress, message: s.message ?? '下载中…' }),
@@ -500,7 +500,7 @@ async function runPipeline(jobId: string): Promise<void> {
       case DISCRIMINATE_JOB.type:
         await discriminatePipeline(jobId, JSON.parse(job.payloadJson ?? '{}'));
         break;
-      case 'model_download':
+      case MODEL_DOWNLOAD_JOB.type:
         await modelDownloadPipeline(jobId, JSON.parse(job.payloadJson ?? '{}'));
         break;
       default:

@@ -25,7 +25,7 @@ import { errMsg } from '@/lib/format';
 import { ApiError, type EngineCapabilities, type JobDTO, type TtsVoiceOptions } from '@pinglc/core';
 import { parseParamsJson, ttsEngineOf } from '@/lib/providers';
 import { resetTtsVersion } from '@/lib/ttsUrl';
-import { isJobActive } from '@/lib/jobs/types';
+import { isJobActive, MODEL_DOWNLOAD_JOB } from '@/lib/jobs/types';
 import { INPUT_CLS, PRIMARY_BTN_SM, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 
 /** 设置页表单输入件类串（select / input / 可输入下拉共用）：冷灰压印输入面；
@@ -462,8 +462,6 @@ export default function SettingsPage() {
   const [modelJobId, setModelJobId] = useState<string | null>(null);
   /* 进页回查在途任务是否已落地：回查返回前不知道有没有任务在跑，下载键先禁用（防这空档里
      再点出一个重复任务） */
-  /** 本页唯一涉及的任务类型（下载回查与 404 兜底同源） */
-  const MODEL_DOWNLOAD_JOB_TYPE = 'model_download';
   const [jobLookupDone, setJobLookupDone] = useState(false);
   /* 回查失败原因 / 重试节拍 / 回查在途（tick 变化重跑回查）：失败不静默——下载键保持
      禁用（不放行，防看不见在途任务时点出重复下载），但带原因给出重试入口；重试期间
@@ -494,7 +492,7 @@ export default function SettingsPage() {
         if (err instanceof ApiError && err.status === 404) {
           return {
             id: modelJobId!,
-            type: MODEL_DOWNLOAD_JOB_TYPE,
+            type: MODEL_DOWNLOAD_JOB.type,
             status: 'failed',
             progress: 0,
             message: null,
@@ -530,7 +528,7 @@ export default function SettingsPage() {
     api<{ jobs: JobDTO[] }>('/api/jobs')
       .then((r) => {
         if (cancelled) return;
-        const running = r.jobs.find((j) => j.type === MODEL_DOWNLOAD_JOB_TYPE && isJobActive(j));
+        const running = r.jobs.find((j) => j.type === MODEL_DOWNLOAD_JOB.type && isJobActive(j));
         if (running) setModelJobId(running.id);
         setJobLookupDone(true); // 回查成功：有在途任务则任务态接管禁用，无则放行下载键
         setJobLookupError(null);
@@ -1039,7 +1037,7 @@ export default function SettingsPage() {
               undefined 视为未知，不误报「未下载」 */}
           {caps?.tts.kokoro && caps.tts.kokoro_models === false && (
             <div className="mt-3 rounded-sm border border-dashed border-outline-variant/60 bg-surface-container-low p-3 text-body-sm text-on-surface-variant">
-              {modelJob.data && (modelJob.data.status === 'queued' || modelJob.data.status === 'running') ? (
+              {modelJob.data && isJobActive(modelJob.data) ? (
                 /* 下载进行中：文案 + 百分比 + 进度条 */
                 <div>
                   {/* 下载进度文案行（引擎任务回传文案 + 百分比） */}

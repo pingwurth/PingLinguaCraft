@@ -11,7 +11,6 @@ import { useEffect, useState } from 'react';
 import { MarkdownView } from '@/components/MarkdownView';
 import { api } from '@/lib/api';
 import type { CueDTO } from '@/lib/api';
-import { errMsg } from '@/lib/format';
 import { INPUT_CLS } from '@/lib/ui-classes';
 import { ChallengeShell, MODE_PRIMARY_BTN, useChallengeRun } from './ChallengeShell';
 
@@ -56,7 +55,8 @@ export function ScenarioMode({
       });
       setFeedback(r.feedback);
     } catch (err) {
-      setError(`点评失败：${errMsg(err)}`);
+      // 场景兜底文案保留不加前缀：服务端可能回同名「点评失败」，叠词反而难读（QA S07 按原文契约）
+      setError(err instanceof Error && err.message ? err.message : '点评失败');
     } finally {
       setBusy(false);
     }
