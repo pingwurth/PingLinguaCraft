@@ -185,8 +185,9 @@ spawn_group() { # $1=pid文件 $2=日志文件 $3...=完整命令
 #     被污染的 .next 上（实测直接崩：routesManifest.dataRoutes is not iterable）。判据取 static/development
 #     目录：只有 dev 会建它，next build 开工时清空 .next（保留 cache/），所以它存在就等于构建成功之后跑过 dev
 #   没有完成戳 .next/BUILD_OK：从没构建完，或是旧脚本 / 手工 pnpm build 的产物（没落过戳）
-#   BUILD_ID 比完成戳新：之后又有一次构建动了产物却没走到落戳这一步——BUILD_ID 在类型检查与静态生成之前
-#     就写入，中后段失败或被打断时它会留着且比全部源码新，拿它当「构建成功」会对着半成品起 next start
+#   BUILD_ID 比完成戳新：之后又有一次构建动了产物却没走到落戳这一步——BUILD_ID 在静态生成与 trace 收集
+#     之前就写入，这两段失败或被打断时它会留着且比全部源码新，拿它当「构建成功」会对着半成品起 next start
+#     （类型检查阶段的失败不在此列：它在写 BUILD_ID 之前，而开工时的清理已经删掉了旧的 BUILD_ID 与完成戳）
 #   任一构建输入（web 源码/配置/环境文件、core 源码与其包入口、依赖清单）比完成戳新
 # public/ 不算构建输入：next start 原样直出该目录，且里面有 serwist 的构建产物 sw.js——
 # 把产物当输入，一旦它比完成戳晚落盘就会永远判「陈旧」，每次启动都白跑一遍 next build

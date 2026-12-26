@@ -104,16 +104,7 @@ export default function PracticePage() {
       );
       return mats
         .flatMap((m, i) =>
-          wrongs[i]!.wrong.slice(0, 3).map(
-            (w): GlobalWrong => ({
-              id: w.id,
-              materialId: m.id,
-              type: w.type,
-              question: w.question,
-              userAnswer: w.userAnswer,
-              createdAt: w.createdAt,
-            })
-          )
+          wrongs[i]!.wrong.slice(0, 3).map((w): GlobalWrong => ({ ...w, materialId: m.id }))
         )
         .slice(0, 10);
     },

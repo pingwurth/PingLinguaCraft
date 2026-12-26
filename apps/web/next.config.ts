@@ -11,8 +11,8 @@ const nextConfig = {
 
 /**
  * 按运行阶段产出配置。serwist（PWA Service Worker：sw.ts 源文件 → 构建期注入资源清单）
- * 只在生产构建需要，且它挂的是 webpack 钩子——开发阶段连构造都不构造：dev 走 Turbopack，
- * 构造它会换来「不支持 Turbopack」的告警
+ * 只在生产构建用得上（它挂的是 webpack 钩子），所以开发服务阶段连构造都不构造：dev 走 Turbopack，
+ * 构造它会换来「不支持 Turbopack」的告警。其余阶段照旧构造——生产服务阶段多构造一次无害
  * @param phase Next 传入的运行阶段（开发服务 / 生产构建 / 生产服务）
  * @returns 该阶段对应的 next 配置
  */

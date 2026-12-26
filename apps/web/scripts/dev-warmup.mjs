@@ -38,12 +38,17 @@ const PAGE_FILE = 'page.tsx';
 const HANDLER_FILE = 'route.ts';
 /** 路由组目录 (group)：只用于组织文件，不进入 URL */
 const ROUTE_GROUP = /^\(.*\)$/;
+/**
+ * 不产生可寻址路由的目录：私有目录 _folder（只用于组织文件）与并行路由目录 @slot（由布局渲染进插槽）。
+ * 它们下面的 page.tsx / route.ts 请求不到，当成路由去预热只会拿到 404、被记成失败
+ */
+const NON_ADDRESSABLE = /^[_@]/;
 /** 动态段 [id] / [...slug] / [[...slug]]（最外层 ] 可选；replaceAll 要求全局标志） */
 const DYNAMIC_SEGMENT = /\[[^\]]*\]\]?/g;
 /** 占位值：只为匹配到路由模式，处理器不会被调用 */
 const PLACEHOLDER = '0';
 
-/** 视为预热成功：页面 2xx / 3xx（已渲染或重定向，入口都已求值），处理器 204（Next 自动应答的 OPTIONS） */
+/** 视为预热成功：页面 2xx / 3xx（已渲染或应答了重定向，入口都已求值），处理器 204（Next 自动应答的 OPTIONS） */
 export const isWarmOk = (method, status) =>
   status !== null && (method === 'GET' ? status >= 200 && status < 400 : status === 204);
 
@@ -86,12 +91,13 @@ const isRouteFile = (file) => basename(file) === PAGE_FILE || basename(file) ===
 /**
  * 把 app 目录下的文件相对路径映射为预热目标（路由 URL + 请求方法）
  * @param {string[]} files 相对 app 目录的 POSIX 路径（如 'library/page.tsx'、'api/cues/[id]/route.ts'）
- * @returns {WarmTarget[]} 预热目标（与入参同序）；非页面 / 路由处理器文件不产生条目
+ * @returns {WarmTarget[]} 预热目标（与入参同序）；非页面 / 路由处理器文件、以及私有目录与并行路由目录下的文件不产生条目
  */
 export function toRoutes(files) {
   return files.flatMap((file) => {
     if (!isRouteFile(file)) return [];
     const dir = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '';
+    if (dir.split('/').some((s) => NON_ADDRESSABLE.test(s))) return [];
     const segments = dir
       .split('/')
       .filter((s) => s !== '' && !ROUTE_GROUP.test(s))
@@ -144,7 +150,8 @@ export async function warm(baseUrl, targets, deadlineMs, concurrency) {
         continue;
       }
       try {
-        const res = await fetch(baseUrl + route, { method, signal: AbortSignal.timeout(msLeft) });
+        // 不跟随重定向：页面只要应答了（哪怕 3xx）入口就已求值，去追目标只会把别处的问题算到这条路由头上
+        const res = await fetch(baseUrl + route, { method, redirect: 'manual', signal: AbortSignal.timeout(msLeft) });
         // 取消响应体才释放连接：不读的 body 会占着 socket 直到 GC，推迟进程自然退出。
         // 状态码已到手，释放失败（超时后 body 流已出错，甚至同步抛错）不影响预热结论——单独兜住，
         // 不能落进下面那个 catch 把已拿到的状态码覆盖成「没响应」

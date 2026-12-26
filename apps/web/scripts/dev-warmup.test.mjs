@@ -8,10 +8,12 @@
  */
 
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { isWarmOk, listRouteFiles, toRoutes, warm } from './dev-warmup.mjs';
 
 test('根页面映射为 /，用 GET', () => {
@@ -49,6 +51,13 @@ test('非页面 / 路由处理器文件不产生条目', () => {
   assert.deepEqual(toRoutes(['layout.tsx', 'library/loading.tsx', 'api/x/handler.ts', 'page.tsx.bak']), []);
 });
 
+test('私有目录 _folder 与并行路由目录 @slot 下的文件请求不到，不当成路由', () => {
+  assert.deepEqual(
+    toRoutes(['_components/page.tsx', 'api/_lib/route.ts', '(shop)/@modal/page.tsx', '(shop)/cart/page.tsx']),
+    [{ route: '/cart', method: 'GET' }]
+  );
+});
+
 test('isWarmOk：页面 2xx/3xx 算成功；处理器只认 204；其余状态码与无响应算失败', () => {
   for (const ok of [200, 204, 307, 308]) assert.equal(isWarmOk('GET', ok), true, `GET ${ok} 应为成功`);
   for (const bad of [100, 400, 401, 404, 405, 500, 502, 503, null]) {
@@ -63,19 +72,50 @@ test('isWarmOk：页面 2xx/3xx 算成功；处理器只认 204；其余状态�
 test('硬约束守门：没有任何处理器导出 OPTIONS——否则预热请求会被派发给用户代码', () => {
   // 扫真实源码而不是手抄夹具：预热对处理器一律发 OPTIONS，靠的是「Next 只在路由导出了 OPTIONS 时才派发，
   // 否则自动应答 204」。新增一个导出 OPTIONS 的处理器时这里必须变红——包括 export { x as OPTIONS }
-  // 这类改写形态，所以只要出现 OPTIONS 这个标识符就拦（宁可误伤一个同名的普通变量）
+  // 这类改写形态，所以只要出现 OPTIONS 这个标识符就拦（宁可误伤一个同名的普通变量）。
+  // 处理器也不许整段转出（export * from）：那样 OPTIONS 可以不出现在 route.ts 里就被带进来，这里就扫不到了
   const appDir = fileURLToPath(new URL('../src/app', import.meta.url));
-  const handlers = listRouteFiles(appDir).filter((file) => file.endsWith('route.ts'));
+  const handlers = listRouteFiles(appDir).filter((file) => /(^|\/)route\.ts$/.test(file));
   assert.ok(handlers.length > 0, '应能找到路由处理器（找不到说明探测器失效了）');
-  const offenders = handlers.filter((file) => /\bOPTIONS\b/.test(readFileSync(join(appDir, file), 'utf8')));
-  assert.deepEqual(offenders, [], '这些处理器出现了 OPTIONS：预热会执行到它，请改用别的名字或调整预热方式');
+  const offenders = handlers.filter((file) =>
+    /\bOPTIONS\b|^export\s*\*/m.test(readFileSync(join(appDir, file), 'utf8'))
+  );
+  assert.deepEqual(offenders, [], '这些处理器出现了 OPTIONS 或 export *：预热可能执行到用户代码，请改成直接导出各方法或换个名字');
 });
 
-test('warm 按目标顺序发出请求：页面 GET、处理器 OPTIONS，并发数下界为 1', async () => {
+test('命令行：--list 只列不发请求；缺参数与未知参数的退出码都是 2', async () => {
+  const run = promisify(execFile);
+  const script = fileURLToPath(new URL('./dev-warmup.mjs', import.meta.url));
+  // --list：退出码 0，一行一条，条数与扫到的路由文件数一致（纯函数那条链路算出来的数）
+  const listed = (await run(process.execPath, [script, '--list'])).stdout.trim().split('\n');
+  // 输出按「页面在前」排过序，与文件扫描顺序不同：按路由名排序后比较
+  const fromSource = toRoutes(listRouteFiles(fileURLToPath(new URL('../src/app', import.meta.url)))).map(
+    (target) => target.route
+  );
+  assert.deepEqual([...listed].sort(), fromSource.sort());
+  assert.ok(listed.length > 14, `清单应远不止页面数（实际 ${listed.length} 条）`);
+  assert.ok(listed[13] === '/' || listed.slice(0, 14).every((r) => !r.startsWith('/api/')), '页面排在处理器之前');
+
+  // 这两种误用都必须以 2 退出并说明原因：默默用错地址去预热、或把选项名当成 URL，都会「全部失败」却难查
+  for (const [args, expected] of [
+    [['--base'], '--base 需要一个 URL 参数'],
+    [['--bogus'], '未知参数：--bogus'],
+  ]) {
+    await assert.rejects(run(process.execPath, [script, ...args]), (err) => {
+      assert.equal(err.code, 2, `${args.join(' ')} 的退出码应为 2`);
+      assert.ok(err.stderr.includes(expected), `stderr 应包含「${expected}」，实际：${err.stderr}`);
+      return true;
+    });
+  }
+});
+
+test('warm 按目标顺序发出请求：页面 GET、处理器 OPTIONS，带超时信号、不跟随重定向，并发数下界为 1', async () => {
   const calls = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
-    calls.push([url, init.method]);
+    calls.push([url, init.method, init.redirect]);
+    // 没挂超时信号的话，单条请求挂住会让整轮预热永不结束（总时限只管还没发出的请求）
+    assert.ok(init.signal instanceof AbortSignal, `请求 ${url} 必须带超时信号`);
     return { status: init.method === 'OPTIONS' ? 204 : 200 };
   };
   try {
@@ -94,8 +134,8 @@ test('warm 按目标顺序发出请求：页面 GET、处理器 OPTIONS，并发
       { route: '/api/a', status: 204 },
     ]);
     assert.deepEqual(calls, [
-      ['http://dev/', 'GET'],
-      ['http://dev/api/a', 'OPTIONS'],
+      ['http://dev/', 'GET', 'manual'],
+      ['http://dev/api/a', 'OPTIONS', 'manual'],
     ]);
   } finally {
     globalThis.fetch = realFetch;

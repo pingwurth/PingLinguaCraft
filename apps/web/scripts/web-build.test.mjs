@@ -72,9 +72,12 @@ const cleanup = (root) => rmSync(root, { recursive: true, force: true });
  * @returns {number} 退出码
  */
 function run(root, fn, env = {}) {
-  return spawnSync('bash', ['-c', 'source "$1"; "$2" "$3"', 'bash', LIB, fn, root], {
+  const { status, error } = spawnSync('bash', ['-c', 'source "$1"; "$2" "$3"', 'bash', LIB, fn, root], {
     env: { ...process.env, ...env },
-  }).status;
+  });
+  // bash 没起来或被信号杀掉时 status 是 null：放过去的话，「不重建」那几条断言会在什么都没跑的情况下通过
+  assert.ok(status !== null && error === undefined, `bash 没能正常跑完 ${fn}：${error ?? '被信号终止'}`);
+  return status;
 }
 
 /** web_build_stale 是否判「需要重做」（约定：退出码 0 = 需要） */
