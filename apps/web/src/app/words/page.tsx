@@ -15,6 +15,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { MarkdownView } from '@/components/MarkdownView';
 import { api } from '@/lib/api';
 import { waitForJob } from '@/lib/jobs/wait';
+import { isLoadFailure } from '@/lib/queries';
 import { genLabel, hasDeepArtifact, useArtifactGenerate } from '@/lib/useArtifactGeneration';
 import { INPUT_CLS, PRIMARY_BTN_SM, SECONDARY_BTN_SM, genBtnCls } from '@/lib/ui-classes';
 
@@ -99,8 +100,9 @@ export default function WordsPage() {
       /* 装载中 */
       <p className="py-12 text-center text-body-sm text-on-surface-variant">装载中…</p>
     );
-    if (words.isError) return (
-      /* 装载失败（失败 ≠ 此本尚空） */
+    if (isLoadFailure(words)) return (
+      /* 装载失败且无已取数据（失败 ≠ 此本尚空）；有缓存数据时后台轮询偶发失败
+         不清掉已有列表——正在编辑的笔记输入不该被一次网络抖动冲掉 */
       <p className="py-12 text-center text-body-sm text-destructive">
         词表装载失败：{errMsg(words.error)}
       </p>
@@ -207,8 +209,8 @@ export default function WordsPage() {
                 词本创建失败：{errMsg(createBook.error)}
               </p>
             )}
-            {/* 词本列表装载失败（失败 ≠ 还没有词本） */}
-            {books.isError && (
+            {/* 词本列表真装载失败（失败且无缓存数据 ≠ 还没有词本）；有缓存时后台重取偶发失败不清列表 */}
+            {isLoadFailure(books) && (
               <p role="alert" className="mb-3 text-label-md text-destructive">
                 词本列表装载失败：{errMsg(books.error)}
               </p>
@@ -232,7 +234,7 @@ export default function WordsPage() {
               </button>
             ))}
             {/* 无词本提示（装载完成后才判定，避免装载期误报） */}
-            {bookList.length === 0 && !books.isLoading && !books.isError && (
+            {bookList.length === 0 && !books.isLoading && !isLoadFailure(books) && (
               <p className="rounded-sm border border-dashed border-outline-variant/60 p-4 text-center text-body-sm text-on-surface-variant">
                 还没有词本；在播放页点词即可收入默认词本
               </p>

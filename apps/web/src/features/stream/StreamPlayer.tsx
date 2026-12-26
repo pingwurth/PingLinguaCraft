@@ -24,6 +24,7 @@ import { useProgressReporter } from '@/features/player/useProgressReporter';
 import { PLAYER_RATES, RESUME_SEEK_MIN_MS, clampSeekMs, resolveResumeSeekMs } from '@/features/player/rates';
 import { api, type CueDTO, type StreamQueueItem } from '@/lib/api';
 import { fmtClock } from '@/lib/format';
+import { isLoadFailure } from '@/lib/queries';
 import { SECONDARY_BTN_SM } from '@/lib/ui-classes';
 import { scrollWithinToCenter } from '@/features/player/scroll';
 
@@ -324,10 +325,12 @@ export function StreamPlayer({ queue }: { queue: StreamQueueItem[] }) {
 
       {/* ===== 字幕瀑布（滚动主体；确定视口高度内部滚动，上下边缘渐隐遮罩） =====
           桌面高度取「60dvh」与「视口高 − 26rem」的较小值：页头 / 队列 / 控制条等固定内容约 26rem，
-          只按 60dvh 取的话 1440×900 下整页比视口高 32px，页面上会多出一条滚动条 ===== */}
+          只按 60dvh 取的话 1440×900 下整页比视口高 32px，页面上会多出一条滚动条；
+          矮视口（手机横屏 ≈375px 高）下差值会变负——CSS 高度负值按 0 钳制、字幕整体不可见，
+          故再以 max(14rem, …) 兜底 ===== */}
       <div
         ref={waterfallRef}
-        className="relative h-[48dvh] overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:h-[min(60dvh,calc(100dvh-26rem))] [mask-image:linear-gradient(to_bottom,transparent,black_12%,black_88%,transparent)]"
+        className="relative h-[48dvh] overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:h-[max(14rem,min(60dvh,calc(100dvh-26rem)))] [mask-image:linear-gradient(to_bottom,transparent,black_12%,black_88%,transparent)]"
       >
         <div className="flex min-h-full flex-col justify-center gap-4 py-10">
           {(() => {
@@ -335,11 +338,11 @@ export function StreamPlayer({ queue }: { queue: StreamQueueItem[] }) {
             if (cuesQuery.isLoading) {
               return <p className="text-center text-body-sm text-on-surface-variant">字幕装载中…</p>;
             }
-            if (cuesQuery.isError && !cuesQuery.data) {
+            if (isLoadFailure(cuesQuery)) {
               /* 装载失败可见可重试：静默空白会让用户以为该材料没有字幕 */
               return (
                 <div className="flex flex-col items-center gap-3 py-8 text-center">
-                  <p className="text-body-sm text-destructive">字幕装载失败：{cuesQuery.error.message}</p>
+                  <p className="text-body-sm text-destructive">字幕装载失败：{cuesQuery.error?.message ?? '未知错误'}</p>
                   <button type="button" onClick={() => void cuesQuery.refetch()} className={SECONDARY_BTN_SM}>
                     重试
                   </button>

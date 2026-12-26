@@ -22,6 +22,7 @@ import { api, type Collection, type JobDTO, type ProviderDTO } from '@/lib/api';
 import { FOCUSABLE_SELECTOR } from '@/lib/focus';
 import { COLLECTION_NAME_MAX, SUBTITLE_MAX_BYTES, SUBTITLE_MAX_ERROR } from '@/lib/limits';
 import { progressTone } from '@/lib/format';
+import { isLoadFailure } from '@/lib/queries';
 import { INPUT_CLS, OUTLINE_SEAL_BTN_SM, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 
 /** 导入路径 tab */
@@ -159,7 +160,7 @@ function ImportWizard() {
   };
   /** 从指引弹窗跳到指定导入路径页签（顺带关闭并记忆已读） */
   const goGuide = (k: ImportKind) => {
-    setKind(k);
+    switchKind(k);
     closeGuide();
   };
 
@@ -170,10 +171,11 @@ function ImportWizard() {
   });
 
   /* 深链 ?collectionId= 指向的卷不存在（已删 / 链接写错）：下拉回落到占位项、外观与「未选」
-     无异而 state 仍是那个 id，不拦的话提交钮可点、必撞一次 404。卷列表到位后才判定 */
+     无异而 state 仍是那个 id，不拦的话提交钮可点、必撞一次 404。卷列表数据到位后才判定
+     （有缓存数据即可判，不要求无失败——后台重取偶发失败时旧数据仍可信） */
   const collectionMissing =
     collectionId > 0 &&
-    collections.isSuccess &&
+    collections.data !== undefined &&
     collectionId !== freshCollectionIdRef.current &&
     !(collections.data?.collections ?? []).some((c) => c.id === collectionId);
 
@@ -181,10 +183,15 @@ function ImportWizard() {
   const discardFailed = async () => {
     const id = failedIdRef.current;
     if (id === null) return;
-    failedIdRef.current = null;
-    await api(`/api/materials/${id}`, { method: 'DELETE' }).catch((err: unknown) => {
+    try {
+      await api(`/api/materials/${id}`, { method: 'DELETE' });
+    } catch (err: unknown) {
+      // 软删接口对不存在的行也返回成功（无 404 语义），走到这里的只剩网络/服务故障——
+      // 保住 id，下次提交继续重试清理（先清再删会让废行永久滞留）
       setNoticeError(`上一条失败记录清理失败：${err instanceof Error ? err.message : String(err)}`);
-    });
+      return;
+    }
+    failedIdRef.current = null;
   };
 
   /* 翻译档案列表（译文区下拉单源；与设置页共用 ['providers'] 缓存键） */
@@ -295,20 +302,47 @@ function ImportWizard() {
     },
   });
 
+  /* 快速立的卷一经列表确认在册就摘掉豁免：此后它被删除（如另一页签里）时
+     collectionMissing 照常拦下，而不是放行整包上传后才撞 404 */
+  useEffect(() => {
+    const fresh = freshCollectionIdRef.current;
+    if (fresh !== null && (collections.data?.collections ?? []).some((c) => c.id === fresh)) {
+      freshCollectionIdRef.current = null;
+    }
+  }, [collections.data]);
+
+  /** 切换导入路径页签：清掉上一路径残留的提交错误与提示——mutation.error 会一直挂到
+      下一次 mutate 前，跨页签不清会把本页签的新提示（如字幕超限）顶成旧错误。
+      在途提交时不 reset：reset 只清 observer 态不取消请求，isPending 立刻翻假会解除
+      提交钮禁用，造成同一素材重复导入 */
+  const switchKind = (k: ImportKind) => {
+    setKind(k);
+    if (upload.isPending || link.isPending || textImport.isPending || createCollection.isPending) return;
+    upload.reset();
+    link.reset();
+    textImport.reset();
+    createCollection.reset();
+    setNoticeError(null);
+  };
+
   const pending = upload.isPending || link.isPending || textImport.isPending;
   const submitError = upload.error ?? link.error ?? textImport.error ?? createCollection.error;
   const errMsg = submitError instanceof Error ? submitError.message : noticeError;
 
-  /* 卷列表在途时深链 id 无从校验：先按不可提交处理，免得抢在列表前发出必 404 的请求。
-     装载失败同样不可提交，但由下方失败条说明原因并给重试入口（不能只留一个没有解释的置灰按钮） */
-  const collectionUnverified = collectionId > 0 && (collections.isPending || collections.isError);
+  /* 三路提交与表单校验按 kind 单源取用（不写嵌套三元，映射在 hook 期之外就地构造） */
+  const submitMutation = { file: upload, link: link, text: textImport }[kind];
+  const fieldReady: Record<ImportKind, () => boolean> = {
+    file: () => !!file,
+    link: () => /^https?:\/\//.test(linkUrl.trim()),
+    text: () => text.trim().length > 10,
+  };
 
-  const canSubmit =
-    collectionId > 0 &&
-    !collectionMissing &&
-    !collectionUnverified &&
-    !pending &&
-    (kind === 'file' ? !!file : kind === 'link' ? /^https?:\/\//.test(linkUrl.trim()) : text.trim().length > 10);
+  /* 卷列表在途时深链 id 无从校验：先按不可提交处理，免得抢在列表前发出必 404 的请求。
+     装载失败（且缓存里也没有数据）同样不可提交，由下方失败条说明原因并给重试入口；
+     缓存数据仍在时不拦——后台重取偶发失败不该灰掉提交钮 */
+  const collectionUnverified = collectionId > 0 && (collections.isPending || isLoadFailure(collections));
+
+  const canSubmit = collectionId > 0 && !collectionMissing && !collectionUnverified && !pending && fieldReady[kind]();
 
   /* 任务进度百分比（展示派生：0~1 → 0~100 整数，供进度条 tone 与宽度共用） */
   const jobPct = Math.round((job.data?.job.progress ?? 0) * 100);
@@ -347,7 +381,7 @@ function ImportWizard() {
           {TAB_ORDER.map((key) => (
             <button
               key={key}
-              onClick={() => setKind(key)}
+              onClick={() => switchKind(key)}
               className={`flex flex-1 items-center justify-center gap-1.5 rounded-sm px-2 py-2 transition-colors ${
                 kind === key
                   ? 'bg-surface-container-lowest font-semibold text-shell-seal shadow-sm'
@@ -533,7 +567,11 @@ function ImportWizard() {
         {/* 提交按钮 / 进度面板 */}
         {!result ? (
           <button
-            onClick={() => (kind === 'file' ? upload.mutate() : kind === 'link' ? link.mutate() : textImport.mutate())}
+            onClick={() => {
+              /* 新一次提交开始即清提示：上一轮残留的提示不该遮住本轮真实错误 */
+              setNoticeError(null);
+              submitMutation.mutate();
+            }}
             disabled={!canSubmit}
             className="w-full rounded-sm bg-shell-seal py-3 text-title-sm text-on-shell-seal shadow-sm transition-colors hover:bg-primary disabled:opacity-40"
           >
