@@ -34,6 +34,14 @@ interface GlobalWrong {
   createdAt: string;
 }
 
+/** 错题接口（GET /api/materials/[id]/quiz/attempt）返回的单条记录 */
+interface WrongRecord {
+  type: string;
+  question: unknown;
+  userAnswer: string | null;
+  createdAt: string;
+}
+
 /**
  * 入口行卡（复习入口 / 可练习材料共用形态：图标块 + 标题 + 元信息 + 右侧箭头）
  * @param props.href     跳转地址
@@ -81,14 +89,19 @@ export default function PracticePage() {
     queryKey: ['practice-materials'],
     queryFn: async () => {
       const cols = await api<{ collections: Array<{ id: number; name: string }> }>('/api/collections');
-      const all: Array<PracticeMaterial & { collectionName: string }> = [];
-      for (const c of cols.collections.slice(0, 10)) {
-        const r = await api<{ materials: PracticeMaterial[] }>(
-          `/api/collections/${c.id}/materials?page=1&pageSize=50&status=ready`
-        );
-        all.push(...r.materials.map((m) => ({ ...m, collectionName: c.name })));
-      }
-      return all.slice(0, 30);
+      // 各卷并行拉取：逐卷 await 会把装载时间随卷数线性累加（9 卷串行比并行慢 4 倍以上）。
+      // Promise.all 保序，任一失败整体失败——与原串行写法同语义
+      const focus = cols.collections.slice(0, 10);
+      const lists = await Promise.all(
+        focus.map((c) =>
+          api<{ materials: PracticeMaterial[] }>(
+            `/api/collections/${c.id}/materials?page=1&pageSize=50&status=ready`
+          )
+        )
+      );
+      return focus
+        .flatMap((c, i) => lists[i]!.materials.map((m) => ({ ...m, collectionName: c.name })))
+        .slice(0, 30);
     },
   });
 
@@ -97,23 +110,24 @@ export default function PracticePage() {
   const recentWrong = useQuery({
     queryKey: ['practice-wrong'],
     queryFn: async () => {
-      const mats = recent.data ?? [];
-      const out: GlobalWrong[] = [];
-      for (const m of mats.slice(0, 8)) {
-        const r = await api<{ wrong: Array<{ type: string; question: unknown; userAnswer: string | null; createdAt: string }> }>(
-          `/api/materials/${m.id}/quiz/attempt`
-        );
-        out.push(
-          ...r.wrong.slice(0, 3).map((w) => ({
-            materialId: m.id,
-            type: w.type,
-            questionJson: JSON.stringify(w.question),
-            userAnswer: w.userAnswer,
-            createdAt: w.createdAt,
-          }))
-        );
-      }
-      return out.slice(0, 10);
+      const mats = (recent.data ?? []).slice(0, 8);
+      // 各材料并行拉取错题（同上：串行 8 次是线性放大装载时间）；保序拼接
+      const wrongs = await Promise.all(
+        mats.map((m) => api<{ wrong: WrongRecord[] }>(`/api/materials/${m.id}/quiz/attempt`))
+      );
+      return mats
+        .flatMap((m, i) =>
+          wrongs[i]!.wrong.slice(0, 3).map(
+            (w): GlobalWrong => ({
+              materialId: m.id,
+              type: w.type,
+              questionJson: JSON.stringify(w.question),
+              userAnswer: w.userAnswer,
+              createdAt: w.createdAt,
+            })
+          )
+        )
+        .slice(0, 10);
     },
     enabled: showWrong && !!recent.data,
     // 收起 / 展开会翻转 enabled：不留新鲜窗口的话每次再展开都把前 8 个材料的 attempt 重取一遍

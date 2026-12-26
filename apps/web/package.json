@@ -4,11 +4,12 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev --turbopack",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
+    "test": "node --test scripts/*.test.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "mkdir -p \"$HOME/.pinglc\" && drizzle-kit migrate"
   },

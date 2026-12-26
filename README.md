@@ -16,7 +16,7 @@ pnpm install
 pnpm --filter @pinglc/web db:migrate
 
 # 3. 启动 Web
-pnpm dev                          # 开发：http://localhost:3000
+pnpm dev                          # 开发（Turbopack）：http://localhost:3000；路由首访才编译，单页首次打开慢 1~4 秒属正常
 
 # 4. （推荐）初始化并启动本地 AI 引擎
 ./scripts/engine-setup.sh
@@ -44,6 +44,8 @@ pnpm install
 pnpm db:migrate
 
 # 4. 一键后台启动 web(3000) + 引擎(8765)，日志在 ~/.pinglc/run/
+#    dev 模式（热更新，启动后自动预热全部路由）；日常使用想要页面跳转瞬时完成，
+#    改用 ./scripts/start.sh prod（生产构建，首次约 20~60 秒）
 ./scripts/start.sh
 
 # 5. 验证：能力探测应如实报告 stt / tts / whisperx / mfa 各引擎可用性

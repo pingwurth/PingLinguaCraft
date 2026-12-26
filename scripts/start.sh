@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# start.sh —— 一键后台启动 PingLinguaCraft 开发服务（web + ai-engine）
+# start.sh —— 一键后台启动 PingLinguaCraft 服务（web + ai-engine）
 #
 # 启动内容：
 #   engine : AI 引擎 uvicorn（仅监听 127.0.0.1:8765）
-#   web    : Web 应用 next dev（http://localhost:3000）
+#   web    : Web 应用（http://localhost:3000），两种运行模式（记在 ~/.pinglc/run/web.mode）：
+#            dev  （默认）next dev --turbopack：热更新，改代码即时可见；就绪后自动预热全部路由
+#                  （Next dev 每个路由首访才编译，不预热则首次点击卡 1~4 秒）
+#            prod  next build + next start：页面跳转瞬时完成；改代码后需重新构建
+#                  （启动时自动判断源码是否比构建产物新）——日常使用与验收推荐
 #
 # 设计要点：
 #   1) 运行文件（PID/日志）统一放 ~/.pinglc/run/，符合「一切用户数据在 ~/.pinglc/」约定
@@ -14,12 +18,15 @@
 #   4) 端口探测/PID 校验等共享逻辑收敛在 scripts/lib.sh（与 stop.sh 单一事实源）
 #   5) 「已在运行」带 PID 复用防护（lib.sh 的 service_pid）：机器重启后残留的 PID 文件
 #      指向被系统复用的无关进程时，不再误报跳过——告警、丢弃 PID 文件、照常启动
+#   6) dev 与 prod 共用 apps/web/.next 且互斥：next dev 启动会清掉生产构建，
+#      所以 prod 启动前按「构建是否比源码新」决定要不要重建
 #
 # 用法：
-#   ./scripts/start.sh            # 启动全部（engine + web）
+#   ./scripts/start.sh            # 启动全部（engine + web dev）
 #   ./scripts/start.sh engine     # 仅启动 AI 引擎
-#   ./scripts/start.sh web        # 仅启动 Web
-#   SKIP_WAIT=1 ./scripts/start.sh   # 后台拉起即返回，不等待健康检查
+#   ./scripts/start.sh web        # 仅启动 Web（dev）
+#   ./scripts/start.sh prod       # engine + Web 生产模式（页面跳转瞬时完成）
+#   SKIP_WAIT=1 ./scripts/start.sh   # 后台拉起即返回，不等待健康检查（dev 也不预热）
 # 手机联调（HTTPS / PWA / 录音）请改用 ./scripts/dev-https.sh
 set -euo pipefail
 
@@ -88,12 +95,23 @@ start_engine() {
   return 1
 }
 
+# ---- 生产构建是否需要重做：产物缺失，或比构建输入（web 源码/静态资源/配置、被 transpile 的 core 源码、锁文件）旧 ----
+# next dev 启动会清掉 .next 里的生产构建（BUILD_ID 消失），所以 dev 用过之后回到 prod 会自动重建
+web_build_stale() {
+  local id="$ROOT/apps/web/.next/BUILD_ID"
+  [[ -f "$id" ]] || return 0
+  # 配置文件按通配匹配（next.config 的扩展名可能变）；某个输入路径不存在时 find 报错但照常输出其余命中
+  [[ -n "$(find "$ROOT/apps/web/src" "$ROOT/apps/web/public" "$ROOT"/apps/web/next.config.* \
+    "$ROOT/packages/core/src" "$ROOT/pnpm-lock.yaml" -newer "$id" -print -quit 2>/dev/null)" ]]
+}
+
 # ---- 启动 Web 应用 ----
+# $1=运行模式：dev（默认）| prod；两种模式互斥占用同一端口与 .next
 start_web() {
-  local pid
+  local mode="${1:-dev}" pid
   pid="$(service_pid "$RUN_DIR/web.pid" "$WEB_PATTERN" web)"
   if [[ -n "$pid" ]]; then
-    warn "web 已在运行（PID $pid），日志 $RUN_DIR/web.log"
+    warn "web 已在运行（PID $pid，$(cat "$RUN_DIR/web.mode" 2>/dev/null || echo 未知) 模式），日志 $RUN_DIR/web.log；换模式请先 ./scripts/stop.sh web"
     return 0
   fi
   local holder
@@ -113,32 +131,55 @@ start_web() {
     fi
     return 1
   fi
-  info "启动 Web 应用（next dev :$WEB_PORT）..."
-  spawn_group "$RUN_DIR/web.pid" "$RUN_DIR/web.log" \
-    pnpm --dir "$ROOT" --filter @pinglc/web dev || return 1
+  if [[ "$mode" == "prod" ]]; then
+    if web_build_stale; then
+      info "生产构建缺失或比源码旧，重新构建（next build，约 20~60 秒）..."
+      pnpm --dir "$ROOT" --filter @pinglc/web build || return 1
+    fi
+    info "启动 Web 应用（next start :$WEB_PORT）..."
+    spawn_group "$RUN_DIR/web.pid" "$RUN_DIR/web.log" \
+      pnpm --dir "$ROOT" --filter @pinglc/web exec next start -p "$WEB_PORT" || return 1
+  else
+    info "启动 Web 应用（next dev :$WEB_PORT）..."
+    spawn_group "$RUN_DIR/web.pid" "$RUN_DIR/web.log" \
+      pnpm --dir "$ROOT" --filter @pinglc/web dev || return 1
+  fi
+  echo "$mode" > "$RUN_DIR/web.mode"
   if [[ "${SKIP_WAIT:-0}" == "1" ]]; then
     info "web 后台拉起（跳过等待）"
     return 0
   fi
-  if wait_http "http://localhost:$WEB_PORT" 90; then
-    ok "web 已就绪: http://localhost:$WEB_PORT"
-    return 0
+  if ! wait_http "http://localhost:$WEB_PORT" 90; then
+    fail "web 90s 内未就绪，最近日志："
+    tail -n 20 "$RUN_DIR/web.log" >&2 || true
+    cleanup_failed_spawn web
+    return 1
   fi
-  fail "web 90s 内未就绪，最近日志："
-  tail -n 20 "$RUN_DIR/web.log" >&2 || true
-  cleanup_failed_spawn web
-  return 1
+  ok "web 已就绪（$mode）: http://localhost:$WEB_PORT"
+  # dev 路由预热：Next dev 的每个路由（页面与 API）都是首访才编译（单条 1~4 秒，表现为
+  # 「点了不动」「装载中数秒」）。就绪后把全部路由请求一遍，编译在用户点击前做完；
+  # 预热失败不影响服务可用性，只是没预热到的路由首访慢一次
+  if [[ "$mode" == "dev" ]]; then
+    info "预热路由（编译全部页面与 API）..."
+    if node "$ROOT/apps/web/scripts/dev-warmup.mjs" --base "http://localhost:$WEB_PORT"; then
+      ok "路由预热完成"
+    else
+      warn "部分路由未预热成功——这些路由首次访问仍会慢一次（不影响功能）"
+    fi
+  fi
 }
 
 # ---- 参数分发 ----
-# 注意：all 分支用「|| exit 1」显式传播失败——`A && B` 形式下 A 失败不触发 set -e，
+# 注意：all / prod 分支用「|| exit 1」显式传播失败——`A && B` 形式下 A 失败不触发 set -e，
 # 脚本会带着误导性的成功提示以 0 退出
 case "${1:-all}" in
   all)    start_engine || exit 1
           start_web ;;
   engine) start_engine ;;
   web)    start_web ;;
-  *) echo "用法: $0 [all|engine|web]" >&2; exit 2 ;;
+  prod)   start_engine || exit 1
+          start_web prod ;;
+  *) echo "用法: $0 [all|engine|web|prod]" >&2; exit 2 ;;
 esac
 
 echo ""

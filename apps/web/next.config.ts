@@ -1,13 +1,6 @@
-// Next.js 配置：monorepo 内 TS 源码包需要显式转译；服务器组件包外部化数据库驱动；
-// serwist 包装提供 PWA Service Worker（生产构建启用，开发自动禁用）
+// Next.js 配置：monorepo 内 TS 源码包需要显式转译；服务器组件包外部化数据库驱动
+import { PHASE_DEVELOPMENT_SERVER } from 'next/constants';
 import withSerwistInit from '@serwist/next';
-
-/** serwist 包装（sw.ts 源文件 → 构建期注入资源清单） */
-const withSerwist = withSerwistInit({
-  swSrc: 'src/app/sw.ts',
-  swDest: 'public/sw.js',
-  disable: process.env.NODE_ENV === 'development',
-});
 
 const nextConfig = {
   // @pinglc/core 以 TS 源码发布（无构建产物），需让 Next 转译
@@ -16,4 +9,12 @@ const nextConfig = {
   serverExternalPackages: ['better-sqlite3'],
 };
 
-export default withSerwist(nextConfig);
+// 按运行阶段产出配置。serwist（PWA Service Worker：sw.ts 源文件 → 构建期注入资源清单）
+// 只在生产构建需要，且它挂的是 webpack 钩子——开发阶段连构造都不构造：dev 走 Turbopack，
+// 构造它会换来「不支持 Turbopack」的告警
+const configForPhase = (phase: string) =>
+  phase === PHASE_DEVELOPMENT_SERVER
+    ? nextConfig
+    : withSerwistInit({ swSrc: 'src/app/sw.ts', swDest: 'public/sw.js' })(nextConfig);
+
+export default configForPhase;

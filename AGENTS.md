@@ -15,21 +15,23 @@ PingLinguaCraft：媒体驱动的英文精听学习工具。导入音视频自�
 
 ```bash
 pnpm install                            # Node ≥22 / pnpm 10
-pnpm dev                                # 启动 web 开发服务 http://localhost:3000
+pnpm dev                                # 启动 web 开发服务（Turbopack，路由按需编译）http://localhost:3000
 pnpm -r typecheck && pnpm -r test && pnpm -r lint   # 三件套门禁（提交前必过）
 pnpm db:generate && pnpm db:migrate     # schema 变更后（迁移目标 ~/.pinglc/pinglc.db）
 ./scripts/engine-setup.sh               # 初始化 AI 引擎（uv 依赖 + 可选 stt/tts/align 分层安装）
-./scripts/start.sh                      # 一键后台启动 web(3000) + AI 引擎(8765)，日志在 ~/.pinglc/run/
+./scripts/start.sh                      # 一键后台启动 web(3000, dev 模式) + AI 引擎(8765)，日志在 ~/.pinglc/run/；web 就绪后自动预热全部路由
+./scripts/start.sh prod                 # 生产模式（next build + next start）：页面跳转瞬时完成，日常使用 / 验收用
 ./scripts/stop.sh                       # 停止上述服务（status 子命令查看运行状态）
 ./scripts/dev-https.sh                  # 局域网 HTTPS（手机联调/PWA/录音必需，mkcert）
 ```
 
-测试目前集中在 `packages/core`（vitest）与 `services/ai-engine`（pytest，dev 依赖组）：
+测试目前集中在 `packages/core`（vitest）、`apps/web/scripts`（node:test）与 `services/ai-engine`（pytest，dev 依赖组）：
 
 ```bash
 pnpm --filter @pinglc/core test                                # core 全部
 pnpm --filter @pinglc/core exec vitest run tests/nlp.test.ts   # 单文件
 pnpm --filter @pinglc/core exec vitest run -t "关键词"          # 按测试名匹配
+pnpm --filter @pinglc/web test                                 # web 脚本单测
 uv run --directory services/ai-engine pytest                   # 引擎测试
 ```
 
