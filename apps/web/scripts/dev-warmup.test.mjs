@@ -86,15 +86,16 @@ test('硬约束守门：没有任何处理器导出 OPTIONS——否则预热请
 test('命令行：--list 只列不发请求；缺参数与未知参数的退出码都是 2', async () => {
   const run = promisify(execFile);
   const script = fileURLToPath(new URL('./dev-warmup.mjs', import.meta.url));
-  // --list：退出码 0，一行一条，条数与扫到的路由文件数一致（纯函数那条链路算出来的数）
+  // --list：退出码 0，一行一条；条目与源码扫描结果一致（输出按「页面在前」排过序，所以按路由名排序后比较）
   const listed = (await run(process.execPath, [script, '--list'])).stdout.trim().split('\n');
-  // 输出按「页面在前」排过序，与文件扫描顺序不同：按路由名排序后比较
-  const fromSource = toRoutes(listRouteFiles(fileURLToPath(new URL('../src/app', import.meta.url)))).map(
-    (target) => target.route
-  );
-  assert.deepEqual([...listed].sort(), fromSource.sort());
-  assert.ok(listed.length > 14, `清单应远不止页面数（实际 ${listed.length} 条）`);
-  assert.ok(listed[13] === '/' || listed.slice(0, 14).every((r) => !r.startsWith('/api/')), '页面排在处理器之前');
+  const targets = toRoutes(listRouteFiles(fileURLToPath(new URL('../src/app', import.meta.url))));
+  assert.deepEqual([...listed].sort(), targets.map((target) => target.route).sort());
+  // 页面在前、处理器在后：按「这条路由是页面还是处理器」判定，不写死页面有几个（增删页面不该让这条断言失效）
+  const pages = new Set(targets.filter((target) => target.method === 'GET').map((target) => target.route));
+  const handlerRoutes = new Set(targets.filter((target) => target.method === 'OPTIONS').map((target) => target.route));
+  const lastPage = listed.findLastIndex((route) => pages.has(route));
+  const firstHandler = listed.findIndex((route) => handlerRoutes.has(route));
+  assert.ok(lastPage >= 0 && firstHandler > lastPage, '页面排在处理器之前');
 
   // 这两种误用都必须以 2 退出并说明原因：默默用错地址去预热、或把选项名当成 URL，都会「全部失败」却难查
   for (const [args, expected] of [
