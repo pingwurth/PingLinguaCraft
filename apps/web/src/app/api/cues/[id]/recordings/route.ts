@@ -11,12 +11,14 @@ import { eq } from 'drizzle-orm';
 import { getDb, MEDIA_ROOT } from '@/lib/db';
 import { cues, materials, recordings } from '@/lib/db/schema';
 import { relMediaPath } from '@/lib/server/media';
-import { parseIdParam } from '@/lib/server/params';
+import { isNonNegInt, parseIdParam } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
 /** 单条录音上限 30MB（跟读单句远小于此） */
 const MAX_BYTES = 30 * 1024 * 1024;
+/** 客户端上报时长上限 24h（跟读单句秒级；超限视为计时异常） */
+const RECORDING_DURATION_MAX = 24 * 60 * 60 * 1000;
 
 /**
  * GET —— 录音列表（新→旧）
@@ -48,7 +50,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const cueId = parseIdParam(id);
   if (cueId === null) return NextResponse.json({ error: '参数非法' }, { status: 400 });
   const url = new URL(request.url);
-  const durationMs = Math.max(0, Number(url.searchParams.get('durationMs') ?? '0'));
+  // 时长参数防御：非数字此前以 NaN 直写入行（Math.max(0, NaN) 还是 NaN）；超 24h 视为
+  // 客户端计时异常拒收（1e20 这类值还会以 REAL 进 INTEGER 列）
+  const durationMs = Number(url.searchParams.get('durationMs') ?? '0');
+  if (!isNonNegInt(durationMs) || durationMs > RECORDING_DURATION_MAX) {
+    return NextResponse.json({ error: '参数非法' }, { status: 400 });
+  }
   // 客户端声明的真实 MIME（webm/opus 或 Safari 的 mp4）；空 body 的 Content-Type 兜底
   const mime = (url.searchParams.get('mime') || request.headers.get('content-type') || 'audio/webm')
     .split(';')[0]!

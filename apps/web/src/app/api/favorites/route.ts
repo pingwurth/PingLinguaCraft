@@ -8,7 +8,7 @@ import { alias } from 'drizzle-orm/sqlite-core';
 import { getDb } from '@/lib/db';
 import { cues, favoriteCategories, favorites, materials } from '@/lib/db/schema';
 import { favoriteSnapshotOf } from '@/lib/server/favorites';
-import { readJsonBody } from '@/lib/server/params';
+import { isOptPosInt, isReqPosInt, parseIdParam, readJsonBody } from '@/lib/server/params';
 import { healStaleFavoriteAnalysis } from '@/lib/server/stale-pending';
 
 export const runtime = 'nodejs';
@@ -17,7 +17,10 @@ export const runtime = 'nodejs';
  * GET /api/favorites?categoryId= —— 收藏列表（带原句、出处材料、分类）
  */
 export async function GET(request: Request) {
-  const categoryId = new URL(request.url).searchParams.get('categoryId');
+  // 分类过滤参数防御：给了 categoryId 就必须是正整数——NaN 进 SQL 绑定此前静默空列表 / 绑定报错
+  const catRaw = new URL(request.url).searchParams.get('categoryId');
+  const categoryId = catRaw === null ? null : parseIdParam(catRaw);
+  if (catRaw !== null && categoryId === null) return NextResponse.json({ error: '参数非法' }, { status: 400 });
   const db = getDb();
   // 读取时自愈：「失败落 failed」是后补的，此前卡在 pending 的存量收藏没人改写——收藏页
   // 按 pending 轮询、解析键按 pending 禁用，会永久死锁（判据与单词 AI 笔记共用单源）
@@ -47,7 +50,7 @@ export async function GET(request: Request) {
     .leftJoin(mSnap, eq(favorites.materialId, mSnap.id))
     .where(
       categoryId
-        ? and(eq(favorites.userId, 1), eq(favorites.categoryId, Number(categoryId)))
+        ? and(eq(favorites.userId, 1), eq(favorites.categoryId, categoryId))
         : eq(favorites.userId, 1)
     )
     .orderBy(desc(favorites.createdAt))
@@ -68,8 +71,12 @@ export async function POST(request: Request) {
   const body = await readJsonBody<{ cueId?: number; categoryId?: number | null; noteMd?: string }>(request);
   if (body === null) return NextResponse.json({ error: '请求体非法' }, { status: 400 });
   const cueId = body.cueId;
-  if (typeof cueId !== 'number' || !Number.isInteger(cueId) || cueId <= 0) {
+  if (!isReqPosInt(cueId)) {
     return NextResponse.json({ error: '缺少或非法 cueId' }, { status: 400 });
+  }
+  // 归类可选：categoryId 是 favoriteCategories 外键，脏 id 此前直撞 FK / 绑定错误变 500
+  if (!isOptPosInt(body.categoryId)) {
+    return NextResponse.json({ error: 'categoryId 非法' }, { status: 400 });
   }
   const db = getDb();
   // 收藏时写快照（原句/译文/出处材料）：cue 消亡后收藏仍可完整展示；

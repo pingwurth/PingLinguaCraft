@@ -15,16 +15,16 @@
 import { NextResponse } from 'next/server';
 import { and, eq, isNull } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
-import { materials } from '@/lib/db/schema';
+import { cues, materials } from '@/lib/db/schema';
 
 /**
  * 解析动态路由的数值 id 参数
  * @param raw 路径参数原始值（undefined/null 容忍）
- * @returns 合法正整数返回其值，否则 null（调用方返回 400）
+ * @returns 合法正整数（≤ 2^53-1，更大整数会丢精度、以 REAL 进 SQL 绑定）返回其值，否则 null（调用方返回 400）
  */
 export function parseIdParam(raw: string | undefined | null): number | null {
   const n = Number(raw);
-  return Number.isInteger(n) && n > 0 ? n : null;
+  return isReqPosInt(n) ? n : null;
 }
 
 /**
@@ -42,6 +42,56 @@ export async function readJsonBody<T extends object>(request: Request): Promise<
   }
   if (body == null || typeof body !== 'object' || Array.isArray(body)) return null;
   return body as T;
+}
+
+/**
+ * 必填体载正整数校验（收藏 cueId / 上传 collectionId 等必填 body id 闸的单一来源）
+ * @param v 待验值
+ * @returns 正整数返回 true（非数字 / 非整数 / 非正 / 超 2^53-1 均 false——越界整数会丢精度、以 REAL 进 SQL 绑定）
+ */
+export function isReqPosInt(v: unknown): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= Number.MAX_SAFE_INTEGER;
+}
+
+/**
+ * 可选体载整数参数校验（body 可选 id / FK 闸的单一来源，words 收录语境等用）
+ * @param v 待验值（JSON 反序列化产物，运行时类型未知）
+ * @returns undefined/null（视同未提供，与写入侧 `?? null` 同口径）或正整数返回 true
+ */
+export function isOptPosInt(v: unknown): v is number | undefined | null {
+  return v === undefined || v === null || isReqPosInt(v);
+}
+
+/**
+ * 非负整数校验（时长类参数，0 合法；同含 2^53-1 上界）
+ * @param v 待验值
+ * @returns 非负整数返回 true
+ */
+export function isNonNegInt(v: unknown): v is number {
+  return v === 0 || isReqPosInt(v);
+}
+
+/**
+ * 布尔 force 旗标判定（重生成 / 清译类载荷的单一来源）：显式 true 才算真——
+ * 字符串 "false"、1 等 truthy 非 true 值不得触发不可逆操作（清译文 / 覆盖产物）
+ * @param v 待验值
+ */
+export function isForceFlag(v: unknown): boolean {
+  return v === true;
+}
+
+/**
+ * 句段存在性闸（建任务 / 写入类句段路由的入口检查）
+ * @param id 已过 parseIdParam 的句段 id
+ * @returns 句段不存在时返回 404 响应（调用方直接 return），否则 null
+ */
+export function cueNotFound(id: number): NextResponse | null {
+  const row = getDb()
+    .select({ id: cues.id })
+    .from(cues)
+    .where(eq(cues.id, id))
+    .get();
+  return row ? null : NextResponse.json({ error: '句段不存在' }, { status: 404 });
 }
 
 /**

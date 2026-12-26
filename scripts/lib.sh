@@ -46,8 +46,11 @@ pid_matches() { # $1=PID  $2=扩展正则（如 'uvicorn|next|pnpm'）
 }
 
 # ---- 服务进程特征（start.sh / stop.sh 共用的单一来源；扩展正则，锚定防子串误命中）----
+# pnpm 分支两端锚定：命令词(^|/| )pnpm( |$) + dev 须独立词( dev( |$))——
+# bash -c 'pnpm dev' / 'pnpm --filter @pinglc/web dev' 命中；pnpm.cjs 包装形态
+# 由 @pinglc/web 分支兜住（start.sh 启动参数必带）
 ENGINE_PATTERN='uvicorn|(^|/)uv( |$)'
-WEB_PATTERN='next-server|next dev|@pinglc/web|pnpm.*dev'
+WEB_PATTERN='next-server|next dev|@pinglc/web|(^|/| )pnpm( |$)(.* )?dev( |$)'
 
 # ---- 取服务的有效 PID：PID 文件在、进程存活、且命令行命中本服务特征才输出 PID ----
 # alive_pid 只做 kill -0 探活：机器重启后 PID 文件残留、PID 又被系统分给别的进程时，

@@ -5,7 +5,7 @@
 
 import { NextResponse } from 'next/server';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
-import { materialNotFound, parseIdParam } from '@/lib/server/params';
+import { isOptPosInt, materialNotFound, parseIdParam, readJsonBody } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
@@ -19,10 +19,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   // 建任务前确认材料存在且未软删（jobs.material_id 外键：不存在的 id 此前撞外键抛 500）
   const notFound = materialNotFound(pid);
   if (notFound) return notFound;
-  const body = (await request.json().catch(() => ({}))) as {
-    sttProfileId?: number;
-    translateProfileId?: number;
-  };
+  const body = await readJsonBody<{ sttProfileId?: number; translateProfileId?: number }>(request);
+  if (body === null) return NextResponse.json({ error: '请求体非法' }, { status: 400 });
+  // 载荷防御：档案 id 脏值此前直进任务载荷，下游 === 失配静默回落默认档案
+  if (!isOptPosInt(body.sttProfileId) || !isOptPosInt(body.translateProfileId)) {
+    return NextResponse.json({ error: '档案 id 须为正整数' }, { status: 400 });
+  }
   const jobId = createJob({
     type: 'restt',
     materialId: pid,

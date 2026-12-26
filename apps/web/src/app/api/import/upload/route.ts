@@ -16,6 +16,7 @@ import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import { eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
+import { isOptPosInt, isReqPosInt } from '@/lib/server/params';
 import { collections, materials } from '@/lib/db/schema';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
 import { materialDir, extFromMime, relMediaPath } from '@/lib/server/media';
@@ -49,7 +50,11 @@ export async function POST(request: Request) {
   // 翻译开关（导入向导临时选择；未传视为开，兼容旧调用方）
   const translateEnabled = form.get('translateEnabled') !== '0';
 
-  if (!file || !Number.isInteger(collectionId) || collectionId <= 0) {
+  // 可选档案 id 防御：非正整数此前以 NaN/脏值直进任务载荷，下游 === 失配静默回落默认档案
+  if (!isOptPosInt(sttProfileId) || !isOptPosInt(translateProfileId)) {
+    return NextResponse.json({ error: 'sttProfileId / translateProfileId 须为正整数' }, { status: 400 });
+  }
+  if (!file || !isReqPosInt(collectionId)) {
     return NextResponse.json({ error: '缺少 file 或 collectionId' }, { status: 400 });
   }
   if (file.size > MAX_SIZE) {

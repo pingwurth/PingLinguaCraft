@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { getDb, MEDIA_ROOT } from '@/lib/db';
 import { collections, cues, jobs, learningProgress, materials, recordings } from '@/lib/db/schema';
-import { parseIdParam, readJsonBody } from '@/lib/server/params';
+import { isReqPosInt, parseIdParam, readJsonBody } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
@@ -91,7 +91,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   /* 移动意图解析：目标卷 id 必须是正整数（先验 JSON 类型再收——裸 Number
    * 强转会放过 [3]/true 之类结构非法值并静默移卷）；与现属卷相同视为纯更新 */
   const rawTarget = body.collectionId;
-  if (rawTarget !== undefined && (typeof rawTarget !== 'number' || !Number.isInteger(rawTarget) || rawTarget <= 0)) {
+  if (rawTarget !== undefined && !isReqPosInt(rawTarget)) {
     return NextResponse.json({ error: 'collectionId 非法' }, { status: 400 });
   }
   const targetId = rawTarget ?? null;

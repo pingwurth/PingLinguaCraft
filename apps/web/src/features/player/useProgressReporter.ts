@@ -60,7 +60,7 @@ export function useProgressReporter(
     let lastReport = Date.now();
     // 是否观测到有效播放（终报守卫）：从未产生快照就卸载（StrictMode 双挂载、
     // 秒进秒出）时终报会把 positionMs=0/maxCueIndex=-1 打给服务端无条件覆盖，
-    // 抹掉既有续研位置——只在真的听过/走表后才终报
+    // 抹掉既有续研位置——只在真的播放过（isPlaying）后才终报
     let touched = false;
     const report = (final = false, livePositionMs?: number): Promise<void> | undefined => {
       const s = usePlayer.getState();
@@ -108,9 +108,12 @@ export function useProgressReporter(
         }
       }
       snapRef.current.positionMs = state.currentTimeMs;
-      // 播放头已走表才算有效播放（换材归零重置触发的 store 写不算）。不认「有激活句」：
-      // 首句 startMs=0 的材料一进页激活句就是第 0 句，未播也会终报、把首句记成「已听」
-      if (snapRef.current.positionMs > 0) touched = true;
+      // 「正在播」才算有效播放（isPlaying 判据）：只看播放头位移会误伤进页自动续播的
+      // 定位跳转——未播任何一步也位移，会把落点句记成「已听」。不认「有激活句」：
+      // 首句 startMs=0 的材料一进页激活句就是第 0 句，未播也会终报。
+      // 有意取舍：暂停态手动拖进度 / 句级跳转不置 touched——未播不落库，
+      // 该落点不写续研书签（下次续研停在旧位置），后续若要支持需区分 seek 来源
+      if (state.isPlaying) touched = true;
       // 中途上报与终报同一判据：暂停态 rAF 仍在走表触发订阅，不判 touched 的话未播放也会每 5s 落一次库
       // （5s 节流只在 report() 里判一份）
       if (touched) void report();

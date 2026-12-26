@@ -7,9 +7,9 @@
 import { NextResponse } from 'next/server';
 import { and, desc, eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
-import { aiArtifacts, cues } from '@/lib/db/schema';
+import { aiArtifacts } from '@/lib/db/schema';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
-import { parseIdParam } from '@/lib/server/params';
+import { parseIdParam, cueNotFound, isForceFlag, readJsonBody } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
@@ -20,13 +20,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   const cueId = parseIdParam(id);
   if (cueId === null) return NextResponse.json({ error: '参数非法' }, { status: 400 });
-  const body = (await request.json().catch(() => ({}))) as { force?: boolean };
+  const body = await readJsonBody<{ force?: boolean }>(request);
+  if (body === null) return NextResponse.json({ error: '请求体非法' }, { status: 400 });
   const db = getDb();
 
-  const cue = db.select({ id: cues.id }).from(cues).where(eq(cues.id, cueId)).all()[0];
-  if (!cue) return NextResponse.json({ error: '句段不存在' }, { status: 404 });
+  // 句段存在性单源闸（jobs.cue_id 外键：不存在的 id 此前撞外键抛 500）
+  const notFound = cueNotFound(cueId);
+  if (notFound) return notFound;
 
-  if (!body.force) {
+  // force 走单源 isForceFlag：truthy 非 true 值不得触发覆盖已有关卡产物
+  if (!isForceFlag(body.force)) {
     const existing = db
       .select({ id: aiArtifacts.id })
       .from(aiArtifacts)

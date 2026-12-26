@@ -13,7 +13,7 @@
 | 400 | 动态段 id 经 `parseIdParam` 非正整数（NaN/0/负数/小数非法值） | `参数非法` | params.ts:18-21 + 约 30 个 route.ts 各自出口 |
 | 400 | JSON 请求体经 `readJsonBody` 为非法 JSON / null / 数组 / 原始值 | `请求体非法` | params.ts:29-38 + 约 25 个 route.ts 各自出口 |
 
-`parseIdParam` 语义（TC-S16-001 依据）：`Number(raw)` 后 `Number.isInteger(n) && n > 0` 才放行——`abc`→NaN 400；`0`/`-1`→400；`1e3`→1000 合法；`1.0`→1 合法。注意 `restt`/`retranslate`/`level`/`analyze`/`deep`/`ai-note` 等任务型 POST **不走** `readJsonBody`（`request.json().catch(() => ({}))` 容忍坏 body），只有 id 闸。
+`parseIdParam` 语义（TC-S16-001 依据）：`Number(raw)` 后 `Number.isInteger(n) && n > 0 && n <= Number.MAX_SAFE_INTEGER` 才放行——`abc`→NaN 400；`0`/`-1`→400；`1e3`→1000 合法；`1.0`→1 合法；越界大整数→400。任务型 POST（`restt`/`retranslate`/`level`/`analyze`/`deep`/`ai-note` 等）同样走 `readJsonBody`：坏 body / 合法 JSON `null` / 数组 / 原始值一律 400 `请求体非法`（修复前曾用 `request.json().catch(()=>({}))` 静默容忍，`null` 会穿透成 TypeError 500）。
 
 ### G1 材料集（api/collections）
 
@@ -511,7 +511,7 @@ engine 三路由无 4xx：GET /api/engine 引擎离线回 `200 {healthy:false, c
 - 预期：
   - 步骤 1 `400 {"error":"参数非法"}`（id 闸先行）
   - 步骤 2 `404 {"error":"材料不存在"}`（修订：首轮实测为 500——D-018，不查材料是否存在就建任务、撞外键；修复后建任务前先查「存在且未软删」，已软删的材料同样 404。`quiz`、`subtitles` 两个路由同口径）
-  - 步骤 3 `202 {"jobId":"<uuid>"}`——⚠ 预埋疑点：任务型路由对非法 JSON body 静默容忍（`request.json().catch(()=>({}))`），与 readJsonBody 路由口径不同；步骤 3 建的任务会失败收场，测试后经 stop/重跑无害。
+  - 步骤 3 `400 {"error":"请求体非法"}`（修订：首轮实测 202——当时任务型路由 `request.json().catch(()=>({}))` 对坏 body 静默容忍、`[1,2]` 数组穿透；修复后任务型路由统一走 readJsonBody，数组/原始值/null 一律 400）
 
 ### TC-S16-031 句段 PATCH 数值字段闸
 - 功能点：F-S16-03 材料与句段        需求：#9

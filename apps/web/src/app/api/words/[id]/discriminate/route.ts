@@ -11,7 +11,7 @@ import { aiArtifacts, words } from '@/lib/db/schema';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
 import { DISCRIMINATE_JOB } from '@/lib/jobs/types';
 import { DiscriminateSchema, type Discriminate } from '@/lib/manualCard';
-import { parseIdParam, readJsonBody } from '@/lib/server/params';
+import { isForceFlag, parseIdParam, readJsonBody } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
@@ -41,9 +41,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   // 对字面 null body 会解析成功，后续 body.force 读取抛 TypeError → 500）
   const body = await readJsonBody<{ force?: boolean }>(request);
   if (body === null) return NextResponse.json({ error: '请求体非法' }, { status: 400 });
-  // force 显式收窄布尔：readJsonBody 只保证对象形态，字符串真值（如 "false"）
-  // 会按 truthiness 绕过幂等短路强制重生成
-  const force = body.force === true;
+  // force 走单源 isForceFlag：readJsonBody 只保证对象形态，字符串真值（如 "false"）
+  // 不得按 truthiness 绕过幂等短路强制重生成
+  const force = isForceFlag(body.force);
   const db = getDb();
   // userId=1 归属过滤：全库预留 user_id 列的统一约定
   const word = db

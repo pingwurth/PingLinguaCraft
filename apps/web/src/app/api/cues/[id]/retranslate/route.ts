@@ -9,7 +9,7 @@ import { getDb } from '@/lib/db';
 import { cues } from '@/lib/db/schema';
 import { enginePost, EngineError } from '@/lib/server/engine';
 import { resolveProfile, toEngineProfile } from '@/lib/server/providers';
-import { parseIdParam } from '@/lib/server/params';
+import { parseIdParam, cueNotFound, readJsonBody } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
@@ -20,14 +20,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   const pid = parseIdParam(id);
   if (pid === null) return NextResponse.json({ error: '参数非法' }, { status: 400 });
-  const body = (await request.json().catch(() => ({}))) as {
-    direction?: 'en2zh' | 'zh2en';
-    profileId?: number;
-  };
+  const body = await readJsonBody<{ direction?: 'en2zh' | 'zh2en'; profileId?: number }>(request);
+  if (body === null) return NextResponse.json({ error: '请求体非法' }, { status: 400 });
+  // 方向白名单：任意非枚举值此前落进「非 en2zh 即中→英」的隐式 else，会以中文为源写回原文并清词级时间戳
+  if (body.direction !== undefined && body.direction !== 'en2zh' && body.direction !== 'zh2en') {
+    return NextResponse.json({ error: 'direction 须为 en2zh / zh2en' }, { status: 400 });
+  }
   const direction = body.direction ?? 'en2zh';
   const db = getDb();
-  const cue = db.select().from(cues).where(eq(cues.id, pid)).all()[0];
-  if (!cue) return NextResponse.json({ error: '句段不存在' }, { status: 404 });
+  // 句段存在性单源闸（此前行内自查）
+  const notFound = cueNotFound(pid);
+  if (notFound) return notFound;
+  const cue = db.select().from(cues).where(eq(cues.id, pid)).get()!;
 
   const sourceText = direction === 'en2zh' ? cue.textEn : (cue.textZh ?? '');
   if (!sourceText.trim()) {

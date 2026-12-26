@@ -10,7 +10,7 @@ import { getDb } from '@/lib/db';
 import { aiArtifacts, words } from '@/lib/db/schema';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
 import { DEEP_CARD_JOB } from '@/lib/jobs/types';
-import { parseIdParam } from '@/lib/server/params';
+import { isForceFlag, parseIdParam, readJsonBody } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
@@ -21,13 +21,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   const wordId = parseIdParam(id);
   if (wordId === null) return NextResponse.json({ error: '参数非法' }, { status: 400 });
-  const body = (await request.json().catch(() => ({}))) as { force?: boolean };
+  const body = await readJsonBody<{ force?: boolean }>(request);
+  if (body === null) return NextResponse.json({ error: '请求体非法' }, { status: 400 });
   const db = getDb();
   const word = db.select({ id: words.id }).from(words).where(eq(words.id, wordId)).all()[0];
   if (!word) return NextResponse.json({ error: '单词不存在' }, { status: 404 });
 
-  // 幂等：已有词源与构架且未要求 force → 直接返回已有
-  if (!body.force) {
+  // 幂等：已有词源与构架且未要求 force → 直接返回已有（force 走单源，truthy 非 true 值不得触发重生成）
+  if (!isForceFlag(body.force)) {
     const w = db.select({ etymologyJson: words.etymologyJson }).from(words).where(eq(words.id, wordId)).all()[0];
     const frames = db
       .select({ id: aiArtifacts.id })

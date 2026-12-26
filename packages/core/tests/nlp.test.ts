@@ -29,6 +29,13 @@ describe('分词', () => {
     expect(isEnglishWord(normalizeWord('123'))).toBe(false);
     expect(isEnglishWord(normalizeWord('???'))).toBe(false);
     expect(isEnglishWord(normalizeWord('a b'))).toBe(false);
+    // 单个混合词形（数字 / 标点混排）只切出一个字母段，放行
+    expect(isEnglishWord(normalizeWord('1980s'))).toBe(true);
+    expect(isEnglishWord(normalizeWord('3D'))).toBe(true);
+    expect(isEnglishWord(normalizeWord('Mr.'))).toBe(true);
+    // 多词短语（含空格 / 标点分隔）切出多个词元，拒收
+    expect(isEnglishWord(normalizeWord('hello world'))).toBe(false);
+    expect(isEnglishWord(normalizeWord('cat, dog'))).toBe(false);
   });
   it('去重统计（大小写/撇号形态归一）', () => {
     expect(uniqueWordCount("The the THE don't don’t")).toBe(2);

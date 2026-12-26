@@ -6,8 +6,8 @@ import { NextResponse } from 'next/server';
 import { isEnglishWord, normalizeWord } from '@pinglc/core';
 import { and, eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
-import { wordBooks, words } from '@/lib/db/schema';
-import { readJsonBody } from '@/lib/server/params';
+import { cues, materials, wordBooks, words } from '@/lib/db/schema';
+import { isOptPosInt, readJsonBody } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
@@ -26,12 +26,19 @@ export async function POST(request: Request) {
   const raw = body.word?.trim();
   if (!raw) return NextResponse.json({ error: '单词不能为空' }, { status: 400 });
   const lemma = normalizeWord(raw);
-  // 形态校验：归一化不做形态判断，纯数字 / 纯符号此前也能入本并进复习
+  // 形态校验（判据单源 core.isEnglishWord：含字母且恰一个词元）。拦纯数字 / 纯符号 /
+  // 多词短语（此前能入本并进复习，下游按单词语义消费 lemma）；1980s / 3D / Mr. / café
+  // 这类单个混合词形放行
   if (!lemma || !isEnglishWord(lemma)) return NextResponse.json({ error: '非有效英文单词' }, { status: 400 });
+  // 语境 FK 防御：bookId / cueId / materialId 必须是正整数——脏值（如 true）此前直接进绑定，
+  // better-sqlite3 把 true 绑成 1，会静默挂到错的句子上（判据单源 isOptPosInt，null 视同未提供）
+  if (!isOptPosInt(body.bookId) || !isOptPosInt(body.cueId) || !isOptPosInt(body.materialId)) {
+    return NextResponse.json({ error: 'bookId / cueId / materialId 须为正整数' }, { status: 400 });
+  }
 
   const db = getDb();
   // 未指定本：落入第一本；无本则自动建「默认生词本」
-  let bookId: number | undefined = body.bookId;
+  let bookId: number | undefined = body.bookId ?? undefined;
   if (!bookId) {
     const first = db
       .select({ id: wordBooks.id })
@@ -50,8 +57,25 @@ export async function POST(request: Request) {
         .all();
       bookId = r[0]!.id;
     }
+  } else if (!db.select({ id: wordBooks.id }).from(wordBooks).where(eq(wordBooks.id, bookId)).get()) {
+    // 指定的词本必须真实在册（FK 开启下脏 id 会让 insert 抛 SqliteError 变 500）
+    return NextResponse.json({ error: '词本不存在' }, { status: 400 });
   }
-  const finalBookId = bookId!;
+  const finalBookId = bookId;
+
+  // 收录语境存在性闸：cue / material 父行已被删（FK 开启）此前会 500。语境是可选元数据，
+  // 父行不在就落空（不拦收录本身）
+  let originCueId: number | null = body.cueId ?? null;
+  if (originCueId !== null && !db.select({ id: cues.id }).from(cues).where(eq(cues.id, originCueId)).get()) {
+    originCueId = null;
+  }
+  let originMaterialId: number | null = body.materialId ?? null;
+  if (
+    originMaterialId !== null &&
+    !db.select({ id: materials.id }).from(materials).where(eq(materials.id, originMaterialId)).get()
+  ) {
+    originMaterialId = null;
+  }
 
   // 精确查重（lemma + book）
   const dup = db
@@ -69,8 +93,8 @@ export async function POST(request: Request) {
       wordBookId: finalBookId,
       lemma,
       displayForm: raw,
-      originCueId: body.cueId ?? null,
-      originMaterialId: body.materialId ?? null,
+      originCueId,
+      originMaterialId,
       createdAt: now,
       updatedAt: now,
     })

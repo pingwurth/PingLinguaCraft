@@ -11,7 +11,7 @@ import { getDb } from '@/lib/db';
 import { cues as cuesTable, materials } from '@/lib/db/schema';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
 import { uniqueWordCount } from '@pinglc/core';
-import { parseIdParam, readJsonBody } from '@/lib/server/params';
+import { parseIdParam, materialNotFound, readJsonBody } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
@@ -72,8 +72,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const db = getDb();
   const materialId = parseIdParam(id);
   if (materialId === null) return NextResponse.json({ error: '参数非法' }, { status: 400 });
-  const material = db.select().from(materials).where(eq(materials.id, materialId)).all()[0];
-  if (!material) return NextResponse.json({ error: '材料不存在' }, { status: 404 });
+  // 软删材料同 restt 口径 404（单源 materialNotFound）：已删数据不再重导句段 / 翻状态
+  const notFound = materialNotFound(materialId);
+  if (notFound) return notFound;
 
   const now = new Date();
   // 解析并整体替换（事务）

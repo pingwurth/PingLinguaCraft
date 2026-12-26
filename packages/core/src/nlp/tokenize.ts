@@ -38,13 +38,14 @@ export function normalizeWord(word: string): string {
 /**
  * 判断归一化后的词是否为有效英文单词（生词本收录等入口的校验闸）
  * normalizeWord 只做归一不做形态校验——"123"、纯符号归一后依然非空。
- * 判据直接复用 extractWords（WORD_RE 单一来源）：整串恰好是一个词元才算词
+ * 判据复用 extractWords（WORD_RE 单一来源）：整串须「含字母且恰切出一个词元」——
+ * 纯数字 / 纯符号（切出 0 个）与多词短语如 "hello world"（切出 2 个）拒收；
+ * 1980s / 3D / Mr. / café 这类单个混合词形只切出 1 个字母段，放行
  * @param normalized 已归一化的词
  * @returns 形态合法返回 true
  */
 export function isEnglishWord(normalized: string): boolean {
-  const [token, ...rest] = extractWords(normalized);
-  return rest.length === 0 && token === normalized;
+  return extractWords(normalized).length === 1;
 }
 
 /**

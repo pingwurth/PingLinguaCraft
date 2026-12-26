@@ -10,6 +10,12 @@
 /** 仿写短句长度上限（write-check 路由 400 闸与手册页 textarea maxLength 共用） */
 export const WRITE_TEXT_MAX = 600;
 
+/**
+ * 划词问侍读的引用长度上限（选中 2~600 字弹「问侍读」）。与 WRITE_TEXT_MAX 数值巧合
+ * 相同但业务口径无关——后续单独放宽 / 收紧任一侧都不连带另一侧
+ */
+export const SELECTION_QUOTE_MAX = 600;
+
 /** 检索词长度上限（/api/search 服务端 400 闸与客户端防抖归一共用单源） */
 export const SEARCH_QUERY_MAX = 100;
 

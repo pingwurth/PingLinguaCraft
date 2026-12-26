@@ -9,7 +9,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import { aiArtifacts, materials, quizAttempts } from '@/lib/db/schema';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
-import { parseIdParam } from '@/lib/server/params';
+import { materialNotFound, parseIdParam } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
@@ -54,12 +54,14 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   const materialId = parseIdParam(id);
   if (materialId === null) return NextResponse.json({ error: '参数非法' }, { status: 400 });
   const db = getDb();
+  // 软删材料同 restt 口径 404（单源 materialNotFound）：已删数据不再出题 / 写产物
+  const notFound = materialNotFound(materialId);
+  if (notFound) return notFound;
   const material = db
     .select({ status: materials.subtitleStatus })
     .from(materials)
     .where(eq(materials.id, materialId))
-    .all()[0];
-  if (!material) return NextResponse.json({ error: '材料不存在' }, { status: 404 });
+    .get()!; // 上方已闸存在且未软删，非空断言只为类型收窄
   if (material.status !== 'ready') {
     return NextResponse.json({ error: '字幕未就绪，无法出题' }, { status: 400 });
   }
