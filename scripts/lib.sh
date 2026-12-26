@@ -167,7 +167,7 @@ spawn_group() { # $1=pid文件 $2=日志文件 $3...=完整命令
   return 1
 }
 
-# ---- 生产构建是否需要重做：产物缺失，或比构建输入（web 源码/配置、core 源码与其包入口、依赖清单、环境文件）旧 ----
+# ---- 生产构建是否需要重做：产物缺失，或比构建输入（web 源码/配置/环境文件、core 源码与其包入口、依赖清单）旧 ----
 # 判据是 .next/BUILD_ID 而不是目录存在：next dev 启动会清掉生产构建，被打断的 next build
 # 也会留下没有 BUILD_ID 的 .next——所以 dev 用过之后回到生产模式会自动重建。
 # public/ 不算构建输入：next start 原样直出该目录，且里面有 serwist 的构建产物 sw.js——
@@ -179,6 +179,6 @@ web_build_stale() { # $1=仓库根；需要重做返回 0
   # 配置与环境文件按通配匹配（扩展名 / 文件名可能变）；某个输入路径不存在时 find 报错但照常输出其余命中
   [[ -n "$(find "$1/apps/web/src" "$1/apps/web/package.json" "$1/apps/web/tsconfig.json" \
     "$1"/apps/web/next.config.* "$1"/apps/web/postcss.config.* "$1"/apps/web/.env* \
-    "$1/packages/core/src" "$1/packages/core/package.json" "$1/package.json" "$1"/.env* "$1/pnpm-lock.yaml" \
+    "$1/packages/core/src" "$1/packages/core/package.json" "$1/package.json" "$1/pnpm-lock.yaml" \
     -newer "$id" -print -quit 2>/dev/null)" ]]
 }

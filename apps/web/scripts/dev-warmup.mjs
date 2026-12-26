@@ -137,9 +137,10 @@ export async function warm(baseUrl, routes, deadlineMs, concurrency) {
       }
       try {
         const res = await fetch(baseUrl + route, { signal: AbortSignal.timeout(msLeft) });
-        // 读完或取消响应体才释放连接：不读的 body 会占着 socket 直到 GC，推迟进程自然退出
-        await res.body?.cancel();
         results[i] = { route, status: res.status };
+        // 取消响应体才释放连接：不读的 body 会占着 socket 直到 GC，推迟进程自然退出。
+        // 状态码已到手，释放失败（如超时后 body 流已出错）不影响预热结论——单独兜住
+        await res.body?.cancel().catch(() => {});
       } catch (err) {
         results[i] = { route, status: null, error: err instanceof Error ? err.message : String(err) };
       }

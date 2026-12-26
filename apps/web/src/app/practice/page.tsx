@@ -26,13 +26,9 @@ interface PracticeMaterial {
   mediaDurationMs: number | null;
 }
 
-/** 全局错题形态（题目直接持有接口给的对象，不做序列化往返） */
-interface GlobalWrong {
+/** 全局错题形态：接口给的错题行 + 所属材料（题目直接持有接口给的对象，不做序列化往返） */
+interface GlobalWrong extends Pick<WrongDTO, 'type' | 'question' | 'userAnswer' | 'createdAt'> {
   materialId: number;
-  type: QuizQuestion['type'];
-  question: QuizQuestion;
-  userAnswer: string | null;
-  createdAt: string;
 }
 
 /**

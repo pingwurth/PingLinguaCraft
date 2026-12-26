@@ -136,9 +136,10 @@ start_web() {
       return 1
     fi
     warn "web 已在运行（PID $pid，${running:-未知} 模式），日志 $RUN_DIR/web.log"
-    # prod 没有热更新：源码已比构建产物新时，在跑的仍是旧构建——只提醒、不擅自重启正在使用的服务
-    if [[ "$mode" == "prod" ]] && web_build_stale "$ROOT"; then
-      hint "源码已比生产构建新，当前跑的仍是旧构建——重建请 ./scripts/stop.sh web 后重新 ./scripts/start.sh prod"
+    # prod 没有热更新：源码已比构建产物新时，在跑的仍是旧构建——只提醒、不擅自重启正在使用的服务。
+    # 按「实际在跑的」模式判断而不是请求的模式：旧版脚本起的服务没有 web.mode（未知），它多半是 dev
+    if [[ "$running" == "prod" ]] && web_build_stale "$ROOT"; then
+      hint "源码已比生产构建新，当前跑的仍是旧构建——重建请 ./scripts/stop.sh web 后重新 ./scripts/start.sh prod（或 web prod，只起 web）"
     fi
     return 0
   fi
@@ -173,7 +174,7 @@ start_web() {
   fi
   # wait_http 只证明「有人应答」：spawn 之后端口若被抢占，应答的可能是占用者——以自身进程存活为准
   if [[ -z "$(alive_pid "$RUN_DIR/web.pid")" ]]; then
-    fail "web 进程在就绪检查前已退出（端口可能被抢占），最近日志："
+    fail "web 进程已退出，就绪探测应答的可能是占用端口的其他进程，最近日志："
     tail -n 20 "$RUN_DIR/web.log" >&2 || true
     return 1
   fi
