@@ -56,6 +56,8 @@ function extractMeaning(aiNote: string | null): string | null {
     .replace(/\*\*(\S(?:[^*]*\S)?)\*\*/g, '$1')
     .replace(/^\*(\S(?:[^*]*\S)?)\*/, '$1')
     .replace(/^[-*]\s*/, '')
+    // 列表符后可能再跟强调对（「- *n.* 名词」）：行首强调对先剥不到它，剥完列表符补一次
+    .replace(/^\*(\S(?:[^*]*\S)?)\*/, '$1')
     .trim();
   return line.length > 2 ? Array.from(line).slice(0, 60).join('') : null;
 }

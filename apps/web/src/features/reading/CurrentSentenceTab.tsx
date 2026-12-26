@@ -15,6 +15,7 @@ import { extractWords } from '@pinglc/core';
 import { usePlayer } from '@/features/player/store';
 import { MarkdownView } from '@/components/MarkdownView';
 import { api, type CueDTO } from '@/lib/api';
+import { errMsg } from '@/lib/format';
 import { INPUT_CLS, PRIMARY_BTN_SM } from '@/lib/ui-classes';
 
 /**
@@ -97,7 +98,7 @@ export function CurrentSentenceTab({
       setTimeout(() => setToast(''), 2600);
     },
     onError: (e) => {
-      setToast(e instanceof Error ? e.message : '解析失败');
+      setToast(`解析失败：${errMsg(e)}`);
       setTimeout(() => setToast(''), 2600);
     },
   });
@@ -269,7 +270,7 @@ export function CurrentSentenceTab({
         {/* 笔记保存失败：就地提示（编辑态与输入保留，可直接重试） */}
         {noteEdit && saveNote.isError && (
           <p role="alert" className="mb-2 text-label-md text-destructive">
-            笔记保存失败：{(saveNote.error as Error).message}
+            笔记保存失败：{errMsg(saveNote.error)}
           </p>
         )}
         {noteEdit ? (
@@ -356,7 +357,7 @@ export function CurrentSentenceTab({
             {/* 收录失败：气泡内就地提示（气泡不关闭，可直接重试） */}
             {addWord.isError && (
               <p role="alert" className="text-label-md text-destructive">
-                收录失败：{(addWord.error as Error).message}
+                收录失败：{errMsg(addWord.error)}
               </p>
             )}
           </div>

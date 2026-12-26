@@ -63,7 +63,7 @@ stop_one() {
     # 组杀判据必须可证伪：pid_matches 在无 procfs 的平台恒真（fail-open），那里一律退回单进程——
     # 否则任何端口占用者（包括与终端共享进程组的手动服务）都会被整组终止
     if [[ -d /proc && -n "$leader" ]] && pid_matches "$leader" "$pattern"; then
-      info "$name 无 PID 文件，端口 $port 被 PID $holder 占用（独立进程组），按组终止 ..."
+      info "$name 无 PID 文件，端口 $port 被 PID $holder 占用（组长命令行命中本服务特征），按组终止 ..."
       if kill_group "$holder"; then
         ok "$name（按端口清理 PID $holder）"
       else
@@ -88,7 +88,7 @@ show_status() {
   # 特征正则含空格，不能用空格分隔的字符串传（read 会把它截断）：三个数组按下标对齐
   local name port pattern pid i
   local -a names=(engine web) ports=("$ENGINE_PORT" "$WEB_PORT") patterns=("$ENGINE_PATTERN" "$WEB_PATTERN")
-  for i in 0 1; do
+  for i in "${!names[@]}"; do
     name="${names[i]}"; port="${ports[i]}"; pattern="${patterns[i]}"
     # 与 start.sh 同一判据：PID 被复用的残留文件不再显示成「运行中」；status 只读，不删 PID 文件
     pid="$(service_pid "$RUN_DIR/$name.pid" "$pattern" "$name" 1)"

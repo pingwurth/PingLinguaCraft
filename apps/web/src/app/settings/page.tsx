@@ -25,6 +25,7 @@ import { errMsg } from '@/lib/format';
 import { ApiError, type EngineCapabilities, type JobDTO, type TtsVoiceOptions } from '@pinglc/core';
 import { parseParamsJson, ttsEngineOf } from '@/lib/providers';
 import { resetTtsVersion } from '@/lib/ttsUrl';
+import { isJobActive } from '@/lib/jobs/types';
 import { INPUT_CLS, PRIMARY_BTN_SM, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 
 /** 设置页表单输入件类串（select / input / 可输入下拉共用）：冷灰压印输入面；
@@ -461,6 +462,8 @@ export default function SettingsPage() {
   const [modelJobId, setModelJobId] = useState<string | null>(null);
   /* 进页回查在途任务是否已落地：回查返回前不知道有没有任务在跑，下载键先禁用（防这空档里
      再点出一个重复任务） */
+  /** 本页唯一涉及的任务类型（下载回查与 404 兜底同源） */
+  const MODEL_DOWNLOAD_JOB_TYPE = 'model_download';
   const [jobLookupDone, setJobLookupDone] = useState(false);
   /* 回查失败原因 / 重试节拍 / 回查在途（tick 变化重跑回查）：失败不静默——下载键保持
      禁用（不放行，防看不见在途任务时点出重复下载），但带原因给出重试入口；重试期间
@@ -491,7 +494,7 @@ export default function SettingsPage() {
         if (err instanceof ApiError && err.status === 404) {
           return {
             id: modelJobId!,
-            type: 'model_download',
+            type: MODEL_DOWNLOAD_JOB_TYPE,
             status: 'failed',
             progress: 0,
             message: null,
@@ -507,7 +510,7 @@ export default function SettingsPage() {
       const st = q.state.data?.status;
       // fetchFailureCount：连续失败计数（成功即清零）——达到上限停轮询，
       // 防「data 保留旧活态快照」导致服务不可达时 1Hz 空转
-      return (st === 'queued' || st === 'running') && q.state.fetchFailureCount < 10 ? 1000 : false;
+      return st !== undefined && isJobActive({ status: st }) && q.state.fetchFailureCount < 10 ? 1000 : false;
     },
   });
 
@@ -527,9 +530,7 @@ export default function SettingsPage() {
     api<{ jobs: JobDTO[] }>('/api/jobs')
       .then((r) => {
         if (cancelled) return;
-        const running = r.jobs.find(
-          (j) => j.type === 'model_download' && (j.status === 'queued' || j.status === 'running')
-        );
+        const running = r.jobs.find((j) => j.type === MODEL_DOWNLOAD_JOB_TYPE && isJobActive(j));
         if (running) setModelJobId(running.id);
         setJobLookupDone(true); // 回查成功：有在途任务则任务态接管禁用，无则放行下载键
         setJobLookupError(null);
@@ -1015,7 +1016,7 @@ export default function SettingsPage() {
           {/* 引擎状态查询失败（失败态与「未启动」分开呈现） */}
           {engine.isError && (
             <p role="alert" className="mt-2 text-label-md text-destructive">
-              引擎状态查询失败：{(engine.error as Error | null)?.message ?? '未知错误'}
+              引擎状态查询失败：{errMsg(engine.error)}
             </p>
           )}
           {/* 能力徽标格 */}
@@ -1069,8 +1070,7 @@ export default function SettingsPage() {
                     disabled={
                       !jobLookupDone ||
                       startDownload.isPending ||
-                      modelJob.data?.status === 'queued' ||
-                      modelJob.data?.status === 'running'
+                      (modelJob.data !== undefined && isJobActive(modelJob.data))
                     }
                     className={PRIMARY_BTN_SM}
                   >
@@ -1140,7 +1140,7 @@ export default function SettingsPage() {
           {/* 档案列表查询失败（失败态不落「未配置」空态） */}
           {providers.isError && (
             <p role="alert" className="mb-3 text-label-md text-destructive">
-              档案列表装载失败：{(providers.error as Error | null)?.message ?? '未知错误'}
+              档案列表装载失败：{errMsg(providers.error)}
             </p>
           )}
 

@@ -44,7 +44,8 @@ import { trapTabWithin } from '@/lib/focus';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Pagination } from '@/components/Pagination';
 import { SOURCE_META, subtitleStatusMeta } from '@/lib/material-meta';
-import { fmtDuration, fmtInt, fmtRelative } from '@/lib/format';
+import { errMsg, fmtDuration, fmtInt, fmtRelative } from '@/lib/format';
+import { isLoadFailure } from '@/lib/queries';
 import { COLLECTION_NAME_MAX } from '@/lib/limits';
 import { CEFR_LEVELS, type CefrLevel } from '@/lib/cefr';
 import {
@@ -431,10 +432,10 @@ export default function LibraryPage() {
     <div className="w-full bg-surface px-5 py-6 md:px-10 md:py-10 md:pb-16">
       {home.isLoading ? (
         <p className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</p>
-      ) : home.isError ? (
-        /* 查询失败 ≠ 空库：落到空态会误导用户以为数据丢失 */
+      ) : isLoadFailure(home) ? (
+        /* 查询失败且无缓存 ≠ 空库：落到空态会误导用户以为数据丢失；有缓存时后台重取偶发失败保留旧聚合 */
         <p className="py-16 text-center text-body-sm text-destructive">
-          藏经阁装载失败：{home.error.message}
+          藏经阁装载失败：{errMsg(home.error)}
         </p>
       ) : data ? (
         <>

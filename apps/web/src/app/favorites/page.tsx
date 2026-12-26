@@ -101,6 +101,9 @@ export default function FavoritesPage() {
     },
     // 失败原因要看得到：原句已消亡时服务端特意回 400 说明，静默的话用户只会觉得按钮没反应
     onError: (err, id) => noteOpError(id, '重新解析', err),
+    // 失败也回取一次：请求是先落 pending 再建任务，响应丢失时服务端可能已在跑甚至已完成，
+    // 不回取的话本页状态停在 ready、轮询不启动，用户会重复点击再建任务
+    onSettled: () => void list.refetch(),
   });
 
   /* 改分类 */

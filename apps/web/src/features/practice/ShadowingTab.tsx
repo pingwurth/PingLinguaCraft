@@ -14,6 +14,8 @@ import { usePlayer } from '@/features/player/store';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { playSentenceOnce } from './playUtils';
 import { useRecorder } from './useRecorder';
+import { errMsg } from '@/lib/format';
+import { LINK_HIT_24 } from '@/lib/ui-classes';
 import { api } from '@/lib/api';
 import type { CueDTO } from '@/lib/api';
 
@@ -197,7 +199,7 @@ export function ShadowingTab({ cues }: { cues: CueDTO[] }) {
       )}
       {upload.isError && (
         <p className="rounded-sm border border-destructive/40 bg-destructive/5 p-3 text-body-sm text-destructive">
-          录音上传失败：{(upload.error as Error).message}
+          录音上传失败：{errMsg(upload.error)}
         </p>
       )}
 
@@ -214,7 +216,7 @@ export function ShadowingTab({ cues }: { cues: CueDTO[] }) {
                   {new Date(r.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
                 </span>
                 <span className="text-outline">{r.durationMs ? `${(r.durationMs / 1000).toFixed(1)}s` : '—'}</span>
-                <button onClick={() => playRecording(r.id)} className="ml-auto flex items-center gap-1 text-shell-bamboo transition-colors hover:text-on-surface">
+                <button onClick={() => playRecording(r.id)} className={`${LINK_HIT_24} ml-auto flex items-center gap-1 text-shell-bamboo transition-colors hover:text-on-surface`}>
                   <span className="material-symbols-outlined text-base">play_arrow</span>
                   播放
                 </button>

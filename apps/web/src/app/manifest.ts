@@ -8,6 +8,12 @@
  * 印章图标目前为占位，正式图标在打磨阶段替换（同步替换 public/icon* 文件）。
  */
 import type { MetadataRoute } from 'next';
+import {
+  SITE_ICON_MASKABLE_PNG_512,
+  SITE_ICON_PNG_192,
+  SITE_ICON_PNG_512,
+  SITE_ICON_SVG,
+} from '@/lib/site-icons';
 
 /**
  * 生成 PWA manifest 对象
@@ -26,25 +32,25 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: '#f9f9fc',
     icons: [
       {
-        src: '/icon.svg',
+        src: SITE_ICON_SVG,
         sizes: 'any',
         type: 'image/svg+xml',
         purpose: 'any',
       },
       {
-        src: '/icon-192.png',
+        src: SITE_ICON_PNG_192,
         sizes: '192x192',
         type: 'image/png',
         purpose: 'any',
       },
       {
-        src: '/icon-512.png',
+        src: SITE_ICON_PNG_512,
         sizes: '512x512',
         type: 'image/png',
         purpose: 'any',
       },
       {
-        src: '/icon-maskable-512.png',
+        src: SITE_ICON_MASKABLE_PNG_512,
         sizes: '512x512',
         type: 'image/png',
         purpose: 'maskable',

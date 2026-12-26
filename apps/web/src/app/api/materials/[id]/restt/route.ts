@@ -23,7 +23,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (body === null) return NextResponse.json({ error: '请求体非法' }, { status: 400 });
   // 载荷防御：档案 id 脏值此前直进任务载荷，下游 === 失配静默回落默认档案
   if (!isOptPosInt(body.sttProfileId) || !isOptPosInt(body.translateProfileId)) {
-    return NextResponse.json({ error: '档案 id 须为正整数' }, { status: 400 });
+    return NextResponse.json({ error: 'sttProfileId / translateProfileId 须为正整数' }, { status: 400 });
   }
   const jobId = createJob({
     type: 'restt',

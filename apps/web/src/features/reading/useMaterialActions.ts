@@ -16,14 +16,10 @@
 import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type JobDTO } from '@/lib/api';
+import { isJobActive } from '@/lib/jobs/types';
 
-/**
- * 任务活跃谓词（queued/running）：轮询间隔、按钮置灰、进度展示共用的单一判据
- * @param job 任务（至少含 status）
- */
-export function isJobActive(job: Pick<JobDTO, 'status'>): boolean {
-  return job.status === 'queued' || job.status === 'running';
-}
+// 活跃任务谓词已上收 lib/jobs/types（设置页回查等非本 hook 消费点共用）；此处再导出维持既有引用面
+export { isJobActive };
 
 /**
  * 字幕导出地址（format/mode 取值与 API 路由白名单一致）

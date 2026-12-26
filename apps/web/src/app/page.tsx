@@ -29,6 +29,8 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type MaterialListItem } from '@/lib/api';
 import { MATERIAL_PAGE_MAX } from '@/lib/limits';
+import { errMsg } from '@/lib/format';
+import { isLoadFailure } from '@/lib/queries';
 import { INPUT_CLS, LINK_HIT_24 } from '@/lib/ui-classes';
 import { CollectionHeader } from '@/features/home/CollectionHeader';
 import { MaterialRow, studyState, type StudyState } from '@/features/home/MaterialRow';
@@ -145,10 +147,10 @@ export default function HomePage() {
       {home.isLoading ? (
         /* 聚合数据装载中 */
         <p className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</p>
-      ) : home.isError ? (
-        /* 查询失败 ≠ 空库：落到空态会误导用户以为数据丢失 */
+      ) : isLoadFailure(home) ? (
+        /* 查询失败且无缓存 ≠ 空库：落到空态会误导用户以为数据丢失；有缓存时后台重取偶发失败保留旧聚合 */
         <p className="py-16 text-center text-body-sm text-destructive">
-          首页装载失败：{home.error.message}
+          首页装载失败：{errMsg(home.error)}
         </p>
       ) : !focus ? (
         /* ===== 空库引导：书斋虚位以待（立卷在藏经阁，导入可直达） ===== */
@@ -252,9 +254,9 @@ export default function HomePage() {
             <p className="py-16 text-center text-body-sm text-on-surface-variant">
               卷内材料装载中…
             </p>
-          ) : list.isError ? (
+          ) : isLoadFailure(list) ? (
             <p className="py-16 text-center text-body-sm text-destructive">
-              卷内材料装载失败：{list.error.message}
+              卷内材料装载失败：{errMsg(list.error)}
             </p>
           ) : materials.length === 0 ? (
             <section className="flex flex-col items-center justify-center rounded-[8px] border border-dashed border-outline-variant/60 bg-surface-container-lowest/50 px-6 py-16 text-center">

@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react';
 import { MarkdownView } from '@/components/MarkdownView';
 import { api } from '@/lib/api';
 import type { CueDTO } from '@/lib/api';
+import { errMsg } from '@/lib/format';
 import { INPUT_CLS } from '@/lib/ui-classes';
 import { ChallengeShell, MODE_PRIMARY_BTN, useChallengeRun } from './ChallengeShell';
 
@@ -55,7 +56,7 @@ export function ScenarioMode({
       });
       setFeedback(r.feedback);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '点评失败');
+      setError(`点评失败：${errMsg(err)}`);
     } finally {
       setBusy(false);
     }

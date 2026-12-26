@@ -12,6 +12,7 @@
 import { useState } from 'react';
 import type { ShadowScoreDTO, SpeechEvalWord } from '@pinglc/core';
 import { api } from '@/lib/api';
+import { errMsg } from '@/lib/format';
 import type { CueDTO } from '@/lib/api';
 import { useRecorder } from '@/features/practice/useRecorder';
 import { playSentenceOnce, stopPlayback } from '@/features/practice/playUtils';
@@ -92,7 +93,7 @@ export function ShadowMode({
         if (!resp.ok || data.error) throw new Error(data.error ?? '评分失败');
         setResult(data);
       } catch (err) {
-        setError(err instanceof Error ? err.message : '评分失败');
+        setError(`评分失败：${errMsg(err)}`);
       } finally {
         setScoring(false);
       }

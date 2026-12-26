@@ -17,7 +17,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import { favorites, jobs, words } from '@/lib/db/schema';
 import { isJobInflight, recoverStaleJobs } from '@/lib/jobs/pipeline';
-import { AI_ANALYSIS_JOB, AI_NOTE_JOB } from '@/lib/jobs/types';
+import { ACTIVE_JOB_STATUSES, AI_ANALYSIS_JOB, AI_NOTE_JOB } from '@/lib/jobs/types';
 
 
 /**
@@ -36,7 +36,7 @@ function activeJobTargets(
   return getDb()
     .select({ target, jobId: jobs.id })
     .from(jobs)
-    .where(and(eq(jobs.type, jobType), inArray(jobs.status, ['queued', 'running']), inArray(target, ids)))
+    .where(and(eq(jobs.type, jobType), inArray(jobs.status, [...ACTIVE_JOB_STATUSES]), inArray(target, ids)))
     .all();
 }
 
@@ -65,8 +65,9 @@ function healStale(opts: {
     const jobless = ids.filter((id) => !withJob.has(id));
     if (jobless.length > 0) opts.markFailed(jobless);
     if (rows.some((r) => !isJobInflight(r.jobId))) recoverStaleJobs();
-  } catch {
-    /* 自愈尽力而为：失败不影响主查询 */
+  } catch (err) {
+    // 自愈尽力而为：失败不影响主查询，但这是「pending 死锁」的唯一兜底，留痕才可排查
+    console.error('悬空 pending 自愈失败：', err);
   }
 }
 

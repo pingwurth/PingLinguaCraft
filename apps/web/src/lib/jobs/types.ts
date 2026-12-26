@@ -21,6 +21,17 @@ export const DEEP_CARD_JOB = { type: 'deep_card', payloadKey: WORD_PAYLOAD_KEY }
 /** 辨析矩阵任务（载荷同单词类：{ wordId }） */
 export const DISCRIMINATE_JOB = { type: 'discriminate', payloadKey: WORD_PAYLOAD_KEY } as const;
 
+/** 任务未终态（queued/running）：自愈 SQL、轮询间隔、按钮置灰共用的单一判据来源 */
+export const ACTIVE_JOB_STATUSES = ['queued', 'running'] as const;
+
+/**
+ * 任务活跃谓词：未终态即活跃（单源 ACTIVE_JOB_STATUSES，与自愈查询同一口径）
+ * @param job 任务（至少含 status）
+ */
+export function isJobActive(job: { status: string }): boolean {
+  return (ACTIVE_JOB_STATUSES as readonly string[]).includes(job.status);
+}
+
 /** 解析任务载荷（键名取自常量：改键名时读取处与这里同时报编译错；值经 JSON 往返，管线入口再校验） */
 export type FavoriteAnalysisPayload = { [AI_ANALYSIS_JOB.payloadKey]: unknown };
 

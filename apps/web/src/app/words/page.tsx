@@ -252,7 +252,7 @@ export default function WordsPage() {
  * @param props.expanded    是否展开
  * @param props.onToggle    展开/收起回调
  * @param props.onGenNote   生成 AI 笔记回调
- * @param props.notePending AI 笔记生成中（父级 mutation 状态下发，驱动按钮禁用与文案）
+ * @param props.notePending AI 笔记生成中（本页 mutation 在途或服务端 aiNoteStatus=pending；驱动按钮禁用与文案）
  * @param props.noteError   AI 笔记生成失败信息（null=无失败）
  * @param props.onSaved     保存笔记后的刷新回调
  */

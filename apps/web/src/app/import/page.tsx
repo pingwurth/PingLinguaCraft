@@ -313,6 +313,14 @@ function ImportWizard() {
 
   const pending = upload.isPending || link.isPending || textImport.isPending;
 
+  /** 清三路提交的残留错误（不动在途提交、不动提示性错误）：页签切换与同页签新提示共用 */
+  const resetSubmitErrors = () => {
+    if (upload.isPending || link.isPending || textImport.isPending) return;
+    upload.reset();
+    link.reset();
+    textImport.reset();
+  };
+
   /** 切换导入路径页签：清掉上一路径残留的提交错误与提示——mutation.error 会一直挂到
       下一次 mutate 前，跨页签不清会把本页签的新提示（如字幕超限）顶成旧错误。
       在途提交时不 reset：reset 只清 observer 态不取消请求，isPending 立刻翻假会解除
@@ -320,9 +328,7 @@ function ImportWizard() {
   const switchKind = (k: ImportKind) => {
     setKind(k);
     if (pending || createCollection.isPending) return;
-    upload.reset();
-    link.reset();
-    textImport.reset();
+    resetSubmitErrors();
     createCollection.reset();
     setNoticeError(null);
   };
@@ -424,10 +430,10 @@ function ImportWizard() {
               </button>
             </p>
           )}
-          {/* 深链指定的卷不存在：就地失败条（提交钮同时禁用） */}
+          {/* 所选卷已不在册（深链失效 / 已在别处删除）：就地失败条（提交钮同时禁用） */}
           {collectionMissing && (
             <p role="alert" className="mt-2 text-body-sm text-destructive">
-              链接指定的材料集不存在，请重新选择
+              所选材料集已不存在，请重新选择
             </p>
           )}
           {/* 快速建卷 */}
@@ -518,6 +524,9 @@ function ImportWizard() {
               if (f && f.size > SUBTITLE_MAX_BYTES) {
                 e.target.value = '';
                 setSubtitleFile(null);
+                // 先清同页签残留的提交错误：bannerError 优先取提交错误，不清的话
+                // 这条超限提示会被旧提交错误顶住、永远不可见（非在途才 reset，在途不动）
+                if (!pending) resetSubmitErrors();
                 setNoticeError(SUBTITLE_MAX_ERROR);
                 return;
               }
@@ -601,9 +610,11 @@ function ImportWizard() {
               <>
                 <p className="mt-2 break-all text-body-sm text-destructive">{job.data?.job.error}</p>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {/* 返回表单修改后重试：记下这条失败材料，再次提交时先把它删掉 */}
+                  {/* 返回表单修改后重试：记下这条失败材料，再次提交时先把它删掉（顺手清掉
+                      上一次的删除失败提示——它属于上一轮动作，不该跟到新失败面板） */}
                   <button
                     onClick={() => {
+                      discardResult.reset();
                       failedIdRef.current = result.materialId;
                       setResult(null);
                       void qc.invalidateQueries({ queryKey: ['collections'] });
@@ -625,7 +636,7 @@ function ImportWizard() {
                 {/* 删除失败记录失败：就地提示，留在面板 */}
                 {discardResult.isError && (
                   <p role="alert" className="mt-2 text-body-sm text-destructive">
-                    删除失败记录失败：{(discardResult.error as Error).message}
+                    删除失败记录失败：{errMsg(discardResult.error)}
                   </p>
                 )}
               </>

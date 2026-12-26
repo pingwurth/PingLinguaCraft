@@ -54,7 +54,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   // 客户端计时异常拒收（1e20 这类值还会以 REAL 进 INTEGER 列）
   const durationMs = Number(url.searchParams.get('durationMs') ?? '0');
   if (!isNonNegInt(durationMs) || durationMs > RECORDING_DURATION_MAX) {
-    return NextResponse.json({ error: '参数非法' }, { status: 400 });
+    return NextResponse.json({ error: 'durationMs 非法或超出上限' }, { status: 400 });
   }
   // 客户端声明的真实 MIME（webm/opus 或 Safari 的 mp4）；空 body 的 Content-Type 兜底
   const mime = (url.searchParams.get('mime') || request.headers.get('content-type') || 'audio/webm')
@@ -68,7 +68,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     .where(eq(cues.id, cueId))
     .get();
   if (!cue) return cueNotFoundResponse(); // 404 文案单源
-  // 材料按在册口径（存在且未软删，单源 liveMaterial）：软删材料此前仍可写入录音
+  // 材料行取 collectionId（在册性与软删口径已由 cueNotFound 连带保证，单源 liveMaterial 取行）
   const material = liveMaterial(cue.materialId);
   if (!material) return materialNotFoundResponse();
 

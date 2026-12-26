@@ -23,6 +23,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { InlineConfirm } from '@/components/InlineConfirm';
 import { FOCUSABLE_SELECTOR } from '@/lib/focus';
+import { errMsg } from '@/lib/format';
 import type { MaterialDetail } from '@/lib/api';
 import {
   IMPORT_SUBTITLES_WARNING,
@@ -212,7 +213,7 @@ export function MoreSheet({
       await actions.importSubtitles(f);
       onClose();
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : '导入失败');
+      setImportError(`导入失败：${errMsg(err)}`);
     } finally {
       setImporting(false);
     }

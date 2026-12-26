@@ -110,15 +110,17 @@ export function cueNotFoundResponse(): NextResponse {
 }
 
 /**
- * 句段存在性闸（建任务 / 写入类句段路由的入口检查）
+ * 句段存在性闸（建任务 / 写入类句段路由的入口检查）。连带父材料在册：材料是软删
+ * （cues 全留在库里），只验 cues.id 的话软删材料的句段仍会放行写入 / 建任务
  * @param id 已过 parseIdParam 的句段 id
- * @returns 句段不存在时返回 404 响应（调用方直接 return），否则 null
+ * @returns 句段不存在或父材料已软删时返回 404 响应（调用方直接 return），否则 null
  */
 export function cueNotFound(id: number): NextResponse | null {
   const row = getDb()
     .select({ id: cues.id })
     .from(cues)
-    .where(eq(cues.id, id))
+    .innerJoin(materials, eq(cues.materialId, materials.id))
+    .where(and(eq(cues.id, id), isNull(materials.deletedAt)))
     .get();
   return row ? null : cueNotFoundResponse();
 }

@@ -2,21 +2,23 @@
  * 引擎状态判据与呈现（设置页状态卡与桌面顶栏状态灯共用单源）
  */
 
+import type { EngineInfo } from '@/lib/api';
 import type { UseQueryResult } from '@tanstack/react-query';
 
 /** 引擎状态键 */
 export type EngineStatus = 'error' | 'loading' | 'healthy' | 'down';
 
 /**
- * 由 ['engine'] 查询结果得出状态键：查询失败 ≠ 未启动——失败时 data 为空，
- * 不单列就会显示「离线 / 未启动」（查询失败时引擎多半好好的，是 web 自己的接口出了问题）
- * @param engine 引擎健康查询结果
+ * 由 ['engine'] 查询结果得出状态键：先看快照再看失败——react-query 在 refetch 失败时
+ * 保留上一次成功的 data，一次瞬时网络抖动不该把顶栏状态灯从「在线」翻成「查询失败」；
+ * 确实没有快照（首次装载失败 / 接口持续不可达）才落 error
+ * @param engine 引擎健康查询结果（形状取 EngineInfo 投影，与接口字段口径单源）
  * @returns 状态键
  */
-export function engineStatusOf(engine: UseQueryResult<{ healthy: boolean }>): EngineStatus {
-  if (engine.isError) return 'error';
+export function engineStatusOf(engine: UseQueryResult<Pick<EngineInfo, 'healthy'>>): EngineStatus {
   if (engine.isPending) return 'loading';
-  return engine.data.healthy ? 'healthy' : 'down';
+  if (engine.data) return engine.data.healthy ? 'healthy' : 'down';
+  return 'error';
 }
 
 /** 非在线态的状态点颜色（中性灰） */

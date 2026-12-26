@@ -93,10 +93,11 @@ export function QuizTab({ materialId, active }: { materialId: number; active: bo
   /* 常驻挂载丢掉了 useQuery 的 refetchOnMount：页签再次激活时补一次重取，错题回顾的
      ['quiz-wrong'] 查询一并失效重取（别让题面与回顾两份数据各旧各的）——否则另一台
      设备生成的测验 / 错题数要等窗口聚焦才刷新。守卫两层：仅 false→true 跳变触发
-     （挂载即激活由 enabled 装载、StrictMode 双跑不误发），且首次激活不重取——
-     渲染期 everActive 已让 enabled 发起装载，再 refetch 会取消重发、连发两份 */
+     （StrictMode 双跑不误发），且首次激活不重取——渲染期 everActive 已让 enabled
+     发起装载，再 refetch 会取消重发、连发两份。守卫初值 !active：挂载即激活时那次
+     装载发生在挂载当次，此后的跳变都是真再激活、应当重取 */
   const prevActiveRef = useRef(active);
-  const firstActivationRef = useRef(true);
+  const firstActivationRef = useRef(!active);
   useEffect(() => {
     const wasActive = prevActiveRef.current;
     prevActiveRef.current = active;
@@ -256,7 +257,7 @@ export function QuizTab({ materialId, active }: { materialId: number; active: bo
     if (generate.isError) {
       return (
         <p role="alert" className="max-w-sm text-body-sm text-destructive">
-          出题失败：{(generate.error as Error).message}
+          出题失败：{errMsg(generate.error)}
         </p>
       );
     }
@@ -468,7 +469,7 @@ export function QuizTab({ materialId, active }: { materialId: number; active: bo
       {/* 交卷失败：就地提示（作答保留，可直接重试） */}
       {submit.isError && (
         <p role="alert" className="text-body-sm text-destructive">
-          交卷失败：{(submit.error as Error).message}
+          交卷失败：{errMsg(submit.error)}
         </p>
       )}
 

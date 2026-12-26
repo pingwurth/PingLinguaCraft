@@ -290,7 +290,7 @@ if ! ${REVIEW_TO[@]+"${REVIEW_TO[@]}"} "${clean_git_env[@]}" ocr review \
     ${target[@]+"${target[@]}"} >&2; then
   warn "ocr 执行失败/超时（provider 未配置或网络问题？），本次放行"
   warn "排查：ocr llm test    配置：ocr config provider"
-  warn "═══ 注意：本次提交未经 AI 审查，提交后请手动补跑 ./scripts/ai-review.sh --from <基线分支> ═══"
+  warn "═══ 注意：本次变更未经 AI 审查（模式：${mode:-workspace}），请按对应模式手动补跑 ./scripts/ai-review.sh ═══"
   exit 0
 fi
 

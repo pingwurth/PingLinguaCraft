@@ -27,7 +27,7 @@ import {
   type FavoriteAnalysisPayload,
   type WordJobPayload,
 } from './types';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import {
   segmentWords,
   uniqueWordCount,
@@ -37,6 +37,8 @@ import {
 } from '@pinglc/core';
 import type { z } from 'zod';
 import { getDb, MEDIA_ROOT } from '@/lib/db';
+import { isReqPosInt } from '@/lib/server/params';
+import { ACTIVE_JOB_STATUSES } from '@/lib/jobs/types';
 import {
   cues as cuesTable,
   favorites as favoritesTable,
@@ -149,7 +151,7 @@ export function recoverStaleJobs(): void {
   const rows = db
     .select({ id: jobsTable.id })
     .from(jobsTable)
-    .where(sql`${jobsTable.status} IN ('queued','running')`)
+    .where(inArray(jobsTable.status, ACTIVE_JOB_STATUSES))
     .all();
   for (const row of rows) {
     if (!_inflight.has(row.id)) {
@@ -893,7 +895,7 @@ const WORD_NOTE_SYSTEM =
  */
 function parsePayloadId(payload: Record<string, unknown>, key: string): number {
   const v = payload[key];
-  if (typeof v !== 'number' || !Number.isInteger(v) || v <= 0) {
+  if (!isReqPosInt(v)) {
     throw new Error(`任务载荷 ${key} 非法`);
   }
   return v;

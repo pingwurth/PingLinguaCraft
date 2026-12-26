@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MarkdownView } from '@/components/MarkdownView';
 import { api } from '@/lib/api';
+import { errMsg } from '@/lib/format';
 import { INPUT_CLS, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 import { useAssistant } from './AssistantContext';
 
@@ -122,7 +123,7 @@ function AssistantDrawer() {
         setMessages(r.messages);
       } catch (err) {
         setMessages([
-          { id: `e-${Date.now()}`, role: 'assistant', contentMd: `⚠️ 会话装载失败：${err instanceof Error ? err.message : '未知错误'}` },
+          { id: `e-${Date.now()}`, role: 'assistant', contentMd: `⚠️ 会话装载失败：${errMsg(err)}` },
         ]);
       }
     }

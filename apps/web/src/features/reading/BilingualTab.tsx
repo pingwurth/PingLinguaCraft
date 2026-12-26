@@ -26,6 +26,7 @@ import { usePlayer } from '@/features/player/store';
 import { api, type CueDTO, type MaterialDetail } from '@/lib/api';
 import { FOCUSABLE_SELECTOR } from '@/lib/focus';
 import { scrollWithinToCenter } from '@/features/player/scroll';
+import { errMsg } from '@/lib/format';
 import { INPUT_CLS, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 import {
   IMPORT_SUBTITLES_WARNING,
@@ -282,7 +283,7 @@ export function BilingualTab({
             try {
               await actions.importSubtitles(f);
             } catch (err) {
-              setOpError(err instanceof Error ? err.message : '导入失败');
+              setOpError(`导入失败：${errMsg(err)}`);
             }
           }}
         />
@@ -492,7 +493,7 @@ function CueRow({
         body: JSON.stringify({ textEn: en, textZh: zh, startMs: start, endMs: end }),
       });
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : '保存失败');
+      setSaveError(`保存失败：${errMsg(err)}`);
       return;
     }
     setSaveError(null);

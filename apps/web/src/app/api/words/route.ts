@@ -29,7 +29,10 @@ export async function POST(request: Request) {
   // 之后——normalizeWord 只去首尾连字符，先剥撇号会让 "-'cause" 这类形态漏剥。
   // 引号内字母词与撇号开头词形（'cause）同归一为纯词形，避免同词分裂成两条 lemma
   const cleaned = raw.replace(/^[^\p{L}\p{N}'-]+|[^\p{L}\p{N}'-]+$/gu, '');
-  const lemma = normalizeWord(cleaned).replace(/^'+|'+$/g, '');
+  // 内部空白放行时剥首尾连字符会留残尾空格（"hello -" → "hello "），末尾补 trim 防同词分裂
+  const lemma = normalizeWord(cleaned)
+    .replace(/^'+|'+$/g, '')
+    .trim();
   // 形态校验（判据单源 core.isEnglishWord：含字母且恰一个词元）。拦纯数字 / 纯符号 /
   // 多词短语（此前能入本并进复习，下游按单词语义消费 lemma）；1980s / 3D / Mr. / café
   // 这类单个混合词形放行

@@ -25,14 +25,14 @@ port_pid() { # $1=端口号
 
 # ---- 校验 PID 文件：内容为正整数且进程仍存活则输出 PID，否则清理失效文件 ----
 # 内容必须为纯数字且 > 1（防「0」之类异常值：kill -0 0 恒真、负 PID 组杀会指向自身）
-alive_pid() { # $1=PID 文件路径
-  local pf="$1" p
+alive_pid() { # $1=PID 文件路径  [$2=keep] keep=1 只判定、不删文件（status 只读路径用）
+  local pf="$1" keep="${2:-0}" p
   [[ -f "$pf" ]] || return 0
   p="$(cat "$pf" 2>/dev/null | tr -d '[:space:]')"
   if [[ "$p" =~ ^[1-9][0-9]*$ ]] && kill -0 "$p" 2>/dev/null; then
     echo "$p"
   else
-    rm -f "$pf"
+    [[ "$keep" == "1" ]] || rm -f "$pf"
   fi
 }
 
@@ -60,13 +60,8 @@ WEB_PATTERN='next-server|next dev|@pinglc/web|(^|/| )pnpm(\.cjs|\.js)?( |$)(.* )
 # 第 4 参 keep=1：只判定、不删文件（给只读的 status 用；PID 文件由随后的 start / stop 丢弃）
 service_pid() { # $1=PID 文件路径  $2=进程特征正则  $3=服务名（告警用）  [$4=keep]
   local pf="$1" pattern="$2" name="$3" keep="${4:-0}" p
-  if [[ "$keep" == "1" ]]; then
-    # 只读路径：文件不在 / 内容非法 / 进程已死都只输出空串，不删文件（alive_pid 会删）
-    p="$(cat "$pf" 2>/dev/null | tr -d '[:space:]' || true)"
-    [[ "$p" =~ ^[1-9][0-9]*$ ]] && kill -0 "$p" 2>/dev/null || p=""
-  else
-    p="$(alive_pid "$pf")"
-  fi
+  # 读文件 + 纯数字校验 + kill -0 探活全在 alive_pid 单一路径（keep 控制是否删失效文件）
+  p="$(alive_pid "$pf" "$keep")"
   if [[ -z "$p" ]] || pid_matches "$p" "$pattern"; then
     echo "$p"
     return 0
