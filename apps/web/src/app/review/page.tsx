@@ -42,9 +42,10 @@ interface QueueResp {
 }
 
 /** 从 AI 笔记里抽「释义」首行（粗解析，够用）。题干按纯文本展示，标记要去掉：成对剥
- *  「**粗体**」与行首「*强调*」对——强调对必须先于列表符剥，否则 ^[-*] 会把「*n.*」的
- *  开星当列表符吃掉，残成「n.*」；再去列表符（- / *，后接空白可有可无，「-n.」也覆盖）。
- *  不成对的孤立星号是正文（如「2 ** 3」），不动。截断按码点数，emoji 不截半 */
+ *  「**粗体**」与行首「*强调*」对（开闭标记须紧贴非空白——`2 ** 3 和 **粗**` 只配上真
+ *  那一对，孤星算式不动）；强调对必须先于列表符剥，否则 ^[-*] 会把「*n.*」的开星当
+ *  列表符吃掉，残成「n.*」。再去列表符（- / *，后接空白可有可无，「-n.」也覆盖）。
+ *  截断按码点数，emoji 不截半 */
 function extractMeaning(aiNote: string | null): string | null {
   if (!aiNote) return null;
   const m = aiNote.match(/##\s*释义\s*\n+([\s\S]*?)(?:\n\n|\n##|$)/);
@@ -52,8 +53,8 @@ function extractMeaning(aiNote: string | null): string | null {
   const line = m[1]!
     .trim()
     .split('\n')[0]!
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/^\*([^*]+)\*/, '$1')
+    .replace(/\*\*(\S(?:[^*]*\S)?)\*\*/g, '$1')
+    .replace(/^\*(\S(?:[^*]*\S)?)\*/, '$1')
     .replace(/^[-*]\s*/, '')
     .trim();
   return line.length > 2 ? Array.from(line).slice(0, 60).join('') : null;

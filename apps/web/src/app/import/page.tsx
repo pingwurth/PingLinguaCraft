@@ -188,7 +188,7 @@ function ImportWizard() {
     } catch (err: unknown) {
       // 软删接口对不存在的行也返回成功（无 404 语义），走到这里的只剩网络/服务故障——
       // 保住 id，下次提交继续重试清理（先清再删会让废行永久滞留）
-      setNoticeError(`上一条失败记录清理失败：${err instanceof Error ? err.message : String(err)}`);
+      setNoticeError(`上一条失败记录清理失败：${errMsg(err)}`);
       return;
     }
     failedIdRef.current = null;
@@ -316,7 +316,7 @@ function ImportWizard() {
   /** 切换导入路径页签：清掉上一路径残留的提交错误与提示——mutation.error 会一直挂到
       下一次 mutate 前，跨页签不清会把本页签的新提示（如字幕超限）顶成旧错误。
       在途提交时不 reset：reset 只清 observer 态不取消请求，isPending 立刻翻假会解除
-      提交钮禁用，造成同一素材重复导入（判据复用下方 pending 单源） */
+      提交钮禁用，造成同一素材重复导入（判据复用上方 pending 单源） */
   const switchKind = (k: ImportKind) => {
     setKind(k);
     if (pending || createCollection.isPending) return;
@@ -328,8 +328,8 @@ function ImportWizard() {
   };
 
   const submitError = upload.error ?? link.error ?? textImport.error ?? createCollection.error;
-  /* 失败条文案（提交错误优先；无则提示性错误）。errMsg 是 lib/format 的错误格式化函数，此处刻意错开命名 */
-  const bannerError = submitError instanceof Error ? submitError.message : noticeError;
+  /* 失败条文案（提交错误优先，空 message 兜「未知错误」防零反馈；无提交错误才轮到提示性错误） */
+  const bannerError = submitError ? errMsg(submitError) : noticeError;
 
   /* 三路提交与表单校验按 kind 单源取用（不写嵌套三元，映射在 hook 期之外就地构造） */
   const submitMutation = { file: upload, link: link, text: textImport }[kind];

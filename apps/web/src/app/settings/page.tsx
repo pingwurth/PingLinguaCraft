@@ -461,6 +461,10 @@ export default function SettingsPage() {
   /* 进页回查在途任务是否已落地：回查返回前不知道有没有任务在跑，下载键先禁用（防这空档里
      再点出一个重复任务） */
   const [jobLookupDone, setJobLookupDone] = useState(false);
+  /* 回查失败态与重试节拍（tick 变化重跑回查）：失败不静默——下载键保持禁用（不放行，
+     防看不见在途任务时点出重复下载），但给出原因与重试入口，不让用户面对无声置灰 */
+  const [jobLookupError, setJobLookupError] = useState(false);
+  const [jobLookupTick, setJobLookupTick] = useState(0);
   const startDownload = useMutation({
     mutationFn: () => api<{ jobId: string }>('/api/engine/models/kokoro', { method: 'POST' }),
     onSuccess: (r) => setModelJobId(r.jobId),
@@ -506,23 +510,26 @@ export default function SettingsPage() {
 
   /* 进页回查在途下载任务：任务 id 只是组件态，刷新即丢——服务端任务行还在，不接上
      就看不到进度，还能再点出第二个任务。GET /api/jobs 返回全部活跃（queued/running）任务；
-     接上后下方轮询与「下载模型」键的禁用都随 modelJob 生效。回查失败不置 jobLookupDone：
-     按钮保持禁用，宁可不下载也不在看不见在途任务时点出重复任务 */
+     接上后下方轮询与「下载模型」键的禁用都随 modelJob 生效。回查失败进入失败态：
+     按钮保持禁用（不放行防重复下载），按钮旁给出原因与重试 */
   useEffect(() => {
     if (modelJobId) {
-      setJobLookupDone(true); // 已接上在途任务：防重复由任务状态接管，任务结束后重跑本效果放行
+      // 已接上在途任务：jobLookupDone 置真放行禁用判据，防重复改由 modelJob.data?.status
+      // 接管（modelJobId 从不复位，本效果不因任务结束而重跑）
+      setJobLookupDone(true);
       return;
     }
+    setJobLookupError(false);
     api<{ jobs: JobDTO[] }>('/api/jobs')
       .then((r) => {
         const running = r.jobs.find(
           (j) => j.type === 'model_download' && (j.status === 'queued' || j.status === 'running')
         );
         if (running) setModelJobId(running.id);
-        else setJobLookupDone(true); // 回查成功且确认无在途任务，才放行下载键
+        setJobLookupDone(true); // 回查成功：有在途任务则任务态接管禁用，无则放行下载键
       })
-      .catch(() => undefined);
-  }, [modelJobId]);
+      .catch(() => setJobLookupError(true));
+  }, [modelJobId, jobLookupTick]);
 
   /* 下载成功后刷新引擎能力（翻转「已就绪」徽标；按状态变更触发一次）。
      依赖只挂 refetch（react-query 引用稳定）——挂整个 engine 结果对象会随
@@ -1055,6 +1062,15 @@ export default function SettingsPage() {
                   >
                     {startDownload.isPending ? '提交中…' : '下载模型'}
                   </button>
+                  {/* 回查失败（GET /api/jobs 失败）：下载键因防重复而保持禁用，这里给原因与重试 */}
+                  {jobLookupError && (
+                    <span role="alert" className="flex items-center gap-1.5 text-label-md text-destructive">
+                      任务回查失败
+                      <button type="button" className={SECONDARY_BTN_SM} onClick={() => setJobLookupTick((t) => t + 1)}>
+                        重试
+                      </button>
+                    </span>
+                  )}
                   {/* 任务创建失败（POST /api/engine/models/kokoro 抛错）：不显示的话
                       按钮静默恢复可用，用户无从知道下载任务根本没建 */}
                   {startDownload.isError && (

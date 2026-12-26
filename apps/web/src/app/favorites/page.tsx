@@ -11,12 +11,13 @@ import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { MarkdownView } from '@/components/MarkdownView';
 import { api } from '@/lib/api';
+import { errMsg } from '@/lib/format';
 import { CATEGORY_NAME_MAX } from '@/lib/limits';
 import { isLoadFailure } from '@/lib/queries';
 import { INPUT_CLS, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 
-/** 失败提示文案（页内各处同一拼法：<操作>失败：<原因>） */
-const failText = (label: string, err: unknown) => `${label}失败：${err instanceof Error ? err.message : String(err)}`;
+/** 失败提示文案（页内各处同一拼法：<操作>失败：<原因>；原因统一走 errMsg 单源，非 Error 不把 undefined/null 拼进文案） */
+const failText = (label: string, err: unknown) => `${label}失败：${errMsg(err)}`;
 
 /** 分类形态 */
 interface CategoryDTO {

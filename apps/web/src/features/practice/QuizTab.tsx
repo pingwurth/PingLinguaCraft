@@ -90,19 +90,19 @@ export function QuizTab({ materialId, active }: { materialId: number; active: bo
     enabled: everActive,
   });
 
-  /* 常驻挂载丢掉了 useQuery 的 refetchOnMount：页签再次激活时补一次重取，
-     否则另一台设备生成的测验 / 错题数要等窗口聚焦才刷新。首次激活不重取
-     （enabled 已触发装载，重取会连发两份请求） */
-  const notFirstActiveRef = useRef(false);
+  /* 常驻挂载丢掉了 useQuery 的 refetchOnMount：页签再次激活时补一次重取，错题回顾的
+     ['quiz-wrong'] 查询一并失效重取（别让题面与回顾两份数据各旧各的）——否则另一台
+     设备生成的测验 / 错题数要等窗口聚焦才刷新。守卫按 false→true 跳变判：挂载即激活
+     不重取（enabled 已触发装载），StrictMode 开发期 effect 双跑也不会误发 */
+  const prevActiveRef = useRef(active);
   useEffect(() => {
-    if (!active) return;
-    if (!notFirstActiveRef.current) {
-      notFirstActiveRef.current = true;
-      return;
-    }
+    const wasActive = prevActiveRef.current;
+    prevActiveRef.current = active;
+    if (!active || wasActive) return;
     void quizQuery.refetch();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只随激活态触发；quizQuery 对象身份随查询状态变化，进依赖会无限重取
-  }, [active]);
+    void qc.invalidateQueries({ queryKey: ['quiz-wrong', materialId] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只随激活跳变触发；quizQuery 对象身份随查询状态变化，进依赖会无限重取
+  }, [active, qc, materialId]);
 
   const questions = quizQuery.data?.quiz?.data.questions ?? [];
   const artifactId = quizQuery.data?.quiz?.artifactId ?? null;
@@ -455,6 +455,9 @@ export function QuizTab({ materialId, active }: { materialId: number; active: bo
           <h4 className="mb-3 text-title-sm text-on-surface">错题回顾</h4>
           {wrong.isLoading ? (
             <p className="text-body-sm text-on-surface-variant">装载中…</p>
+          ) : isLoadFailure(wrong) ? (
+            /* 装载失败 ≠ 没有错题：装不出来落进「保持！」会误导（带原因） */
+            <p className="text-body-sm text-destructive">错题装载失败：{errMsg(wrong.error)}</p>
           ) : (wrong.data?.wrong ?? []).length === 0 ? (
             <p className="text-body-sm text-on-surface-variant">没有错题，保持！</p>
           ) : (
