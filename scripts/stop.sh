@@ -48,7 +48,7 @@ stop_one() {
   # pnpm → next dev → next-server、uv run → uvicorn，组长才是本服务进程链的根），
   # 所以判「监听者所在进程组的组长命令行命中本服务特征」——命中才整组终止（终端里手动
   # `pnpm dev` 起的作业，组长就是 pnpm 本身，整组终止只波及该作业，碰不到终端 shell）；
-  # 组长不命中（例如手动 `next start`：组长是 next 的 node 进程，命令行不含本服务特征）
+  # 组长不命中（例如手动起的别的 node 服务：其命令行不含本服务特征）
   # 才退回只杀监听者单进程——那时负 PID 组杀才可能波及终端会话
   local holder leader
   holder="$(port_pid "$port")"
