@@ -9,7 +9,7 @@ import { getDb } from '@/lib/db';
 import { cues } from '@/lib/db/schema';
 import { enginePost, EngineError } from '@/lib/server/engine';
 import { resolveProfile, toEngineProfile } from '@/lib/server/providers';
-import { parseIdParam, cueNotFound, isOptPosInt, readJsonBody } from '@/lib/server/params';
+import { cueNotFoundResponse, isOptPosInt, parseIdParam, readJsonBody } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
@@ -33,8 +33,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const direction = body.direction ?? 'en2zh';
   const db = getDb();
   const cue = db.select().from(cues).where(eq(cues.id, pid)).get();
-  // 404 文案单源 cueNotFound（整行本路由必需，不为存在性多查一次；此处行必不存在，响应必非空）
-  if (!cue) return cueNotFound(pid)!;
+  // 404 文案单源 cueNotFoundResponse（整行本路由必需，判空即返回、不多查一次）
+  if (!cue) return cueNotFoundResponse();
 
   const sourceText = direction === 'en2zh' ? cue.textEn : (cue.textZh ?? '');
   if (!sourceText.trim()) {

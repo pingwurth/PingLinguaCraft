@@ -9,6 +9,7 @@ import { favorites } from '@/lib/db/schema';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
 import { AI_ANALYSIS_JOB } from '@/lib/jobs/types';
 import { parseIdParam, readJsonBody } from '@/lib/server/params';
+import { invalidCategoryId } from '@/lib/server/favorites';
 
 export const runtime = 'nodejs';
 
@@ -21,6 +22,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (pid === null) return NextResponse.json({ error: '参数非法' }, { status: 400 });
   const body = await readJsonBody<{ categoryId?: number | null; noteMd?: string | null }>(request);
   if (body === null) return NextResponse.json({ error: '请求体非法' }, { status: 400 });
+  // 归类可选字段与 POST 同源校验：形态 / 在册 / userId 收窄（脏 id 此前直撞 FK 变 500）
+  const catError = invalidCategoryId(body.categoryId);
+  if (catError) return NextResponse.json({ error: catError }, { status: 400 });
   const patch: Record<string, unknown> = { updatedAt: new Date() };
   if (body.categoryId !== undefined) patch.categoryId = body.categoryId;
   if (body.noteMd !== undefined) patch.noteMd = body.noteMd;

@@ -46,9 +46,9 @@ pid_matches() { # $1=PID  $2=扩展正则（如 'uvicorn|next|pnpm'）
 }
 
 # ---- 服务进程特征（start.sh / stop.sh 共用的单一来源；扩展正则，锚定防子串误命中）----
-# pnpm 分支两端锚定：命令词(^|/| )pnpm( |$) + dev 须独立词( dev( |$))——
-# bash -c 'pnpm dev' / 'pnpm --filter @pinglc/web dev' 命中；pnpm.cjs 包装形态
-# 由 @pinglc/web 分支兜住（start.sh 启动参数必带）
+# pnpm 分支两端锚定：命令词 (^|/| )pnpm（可带 .cjs/.js 后缀，覆盖 node 包装形态——
+# 终端直起 pnpm dev 时组长 cmdline 不含 @pinglc/web，靠的就是这一支）+ dev 须独立词
+# ( dev( |$))——bash -c 'pnpm dev'、'pnpm --filter @pinglc/web dev' 命中，误命中样本排除
 ENGINE_PATTERN='uvicorn|(^|/)uv( |$)'
 WEB_PATTERN='next-server|next dev|@pinglc/web|(^|/| )pnpm(\.cjs|\.js)?( |$)(.* )?dev( |$)'
 

@@ -7,7 +7,7 @@ import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import { cues } from '@/lib/db/schema';
-import { parseIdParam, readJsonBody } from '@/lib/server/params';
+import { cueNotFoundResponse, parseIdParam, readJsonBody } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
@@ -75,7 +75,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   const cueId = parseIdParam(id);
   if (cueId === null) return NextResponse.json({ error: '参数非法' }, { status: 400 });
   const target = db.select().from(cues).where(eq(cues.id, cueId)).all()[0];
-  if (!target) return NextResponse.json({ error: '句段不存在' }, { status: 404 });
+  if (!target) return cueNotFoundResponse();
   const rows = db
     .select()
     .from(cues)

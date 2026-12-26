@@ -9,7 +9,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import { aiArtifacts, quizAttempts } from '@/lib/db/schema';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
-import { liveMaterial, parseIdParam } from '@/lib/server/params';
+import { liveMaterial, materialNotFoundResponse, parseIdParam } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
@@ -55,7 +55,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   if (materialId === null) return NextResponse.json({ error: '参数非法' }, { status: 400 });
   // 软删材料同 restt 口径 404（单源 liveMaterial，同查同取 status 不多跑一次）
   const material = liveMaterial(materialId);
-  if (!material) return NextResponse.json({ error: '材料不存在' }, { status: 404 });
+  if (!material) return materialNotFoundResponse();
   if (material.subtitleStatus !== 'ready') {
     return NextResponse.json({ error: '字幕未就绪，无法出题' }, { status: 400 });
   }

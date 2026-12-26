@@ -25,9 +25,11 @@ export async function POST(request: Request) {
   if (body === null) return NextResponse.json({ error: '请求体非法' }, { status: 400 });
   const raw = body.word?.trim();
   if (!raw) return NextResponse.json({ error: '单词不能为空' }, { status: 400 });
-  // 首尾框住标点先剥（划词常带 "(hello)" / "hello," 这类形态）：校验与落库 lemma 都用纯词形
+  // 首尾框住标点先剥（划词常带 "(hello)" / "hello," 这类形态）；撇号剥离放 normalize
+  // 之后——normalizeWord 只去首尾连字符，先剥撇号会让 "-'cause" 这类形态漏剥。
+  // 引号内字母词与撇号开头词形（'cause）同归一为纯词形，避免同词分裂成两条 lemma
   const cleaned = raw.replace(/^[^\p{L}\p{N}'-]+|[^\p{L}\p{N}'-]+$/gu, '');
-  const lemma = normalizeWord(cleaned);
+  const lemma = normalizeWord(cleaned).replace(/^'+|'+$/g, '');
   // 形态校验（判据单源 core.isEnglishWord：含字母且恰一个词元）。拦纯数字 / 纯符号 /
   // 多词短语（此前能入本并进复习，下游按单词语义消费 lemma）；1980s / 3D / Mr. / café
   // 这类单个混合词形放行

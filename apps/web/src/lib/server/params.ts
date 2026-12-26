@@ -92,6 +92,24 @@ export function isForceFlag(v: unknown): boolean {
 }
 
 /**
+ * 「材料不存在」404 响应单源（文案与状态码只此一处；materialNotFound 与需要行内字段、
+ * 自行判空调用方的路由共用）
+ * @returns 404 响应
+ */
+export function materialNotFoundResponse(): NextResponse {
+  return NextResponse.json({ error: '材料不存在' }, { status: 404 });
+}
+
+/**
+ * 「句段不存在」404 响应单源（文案与状态码只此一处；cueNotFound 与需整行的调用方共用。
+ * 例外：favorites 收藏入口把语境视为可选元数据，同文案走 400，属有意区分）
+ * @returns 404 响应
+ */
+export function cueNotFoundResponse(): NextResponse {
+  return NextResponse.json({ error: '句段不存在' }, { status: 404 });
+}
+
+/**
  * 句段存在性闸（建任务 / 写入类句段路由的入口检查）
  * @param id 已过 parseIdParam 的句段 id
  * @returns 句段不存在时返回 404 响应（调用方直接 return），否则 null
@@ -102,7 +120,7 @@ export function cueNotFound(id: number): NextResponse | null {
     .from(cues)
     .where(eq(cues.id, id))
     .get();
-  return row ? null : NextResponse.json({ error: '句段不存在' }, { status: 404 });
+  return row ? null : cueNotFoundResponse();
 }
 
 /**
@@ -127,5 +145,5 @@ export function liveMaterial(id: number) {
  * @returns 材料不存在或已软删时返回 404 响应（调用方直接 return），否则 null
  */
 export function materialNotFound(id: number): NextResponse | null {
-  return liveMaterial(id) ? null : NextResponse.json({ error: '材料不存在' }, { status: 404 });
+  return liveMaterial(id) ? null : materialNotFoundResponse();
 }

@@ -9,8 +9,8 @@ import { getDb } from '@/lib/db';
 import { cues, favorites } from '@/lib/db/schema';
 import { createJob, startPipeline } from '@/lib/jobs/pipeline';
 import { AI_ANALYSIS_JOB } from '@/lib/jobs/types';
-import { favoriteSnapshotOf } from '@/lib/server/favorites';
-import { parseIdParam } from '@/lib/server/params';
+import { favoriteSnapshotOf, invalidCategoryId } from '@/lib/server/favorites';
+import { cueNotFoundResponse, parseIdParam, readJsonBody } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
@@ -19,13 +19,18 @@ export const runtime = 'nodejs';
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const body = (await request.json().catch(() => ({}))) as { categoryId?: number | null };
+  const body = await readJsonBody<{ categoryId?: number | null }>(request);
+  if (body === null) return NextResponse.json({ error: '请求体非法' }, { status: 400 });
+  // 归类可选字段与 favorites POST/PATCH 同源校验（形态 / 在册 / userId 收窄）——
+  // 脏 id 此前直撞 FK 变 500，别家分类此前也可挂到本用户收藏上
+  const catError = invalidCategoryId(body.categoryId);
+  if (catError) return NextResponse.json({ error: catError }, { status: 400 });
   const cueId = parseIdParam(id);
   if (cueId === null) return NextResponse.json({ error: '参数非法' }, { status: 400 });
   const db = getDb();
 
   const cue = db.select().from(cues).where(eq(cues.id, cueId)).all()[0];
-  if (!cue) return NextResponse.json({ error: '句段不存在' }, { status: 404 });
+  if (!cue) return cueNotFoundResponse();
 
   // 幂等：同句已有收藏则复用（需求 13：可重新生成解析）
   let fav = db

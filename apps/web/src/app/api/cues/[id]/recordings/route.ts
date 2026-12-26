@@ -11,7 +11,7 @@ import { eq } from 'drizzle-orm';
 import { getDb, MEDIA_ROOT } from '@/lib/db';
 import { cues, recordings } from '@/lib/db/schema';
 import { relMediaPath } from '@/lib/server/media';
-import { cueNotFound, isNonNegInt, liveMaterial, parseIdParam } from '@/lib/server/params';
+import { cueNotFoundResponse, isNonNegInt, liveMaterial, materialNotFoundResponse, parseIdParam } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
@@ -67,10 +67,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     .from(cues)
     .where(eq(cues.id, cueId))
     .get();
-  if (!cue) return cueNotFound(cueId)!; // 404 文案单源 cueNotFound（此处行必不存在，响应必非空）
+  if (!cue) return cueNotFoundResponse(); // 404 文案单源
   // 材料按在册口径（存在且未软删，单源 liveMaterial）：软删材料此前仍可写入录音
   const material = liveMaterial(cue.materialId);
-  if (!material) return NextResponse.json({ error: '材料不存在' }, { status: 404 });
+  if (!material) return materialNotFoundResponse();
 
   const buf = Buffer.from(await request.arrayBuffer());
   if (buf.length === 0) return NextResponse.json({ error: '录音为空' }, { status: 400 });

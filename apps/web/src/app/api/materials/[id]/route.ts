@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { getDb, MEDIA_ROOT } from '@/lib/db';
 import { collections, cues, jobs, learningProgress, materials, recordings } from '@/lib/db/schema';
-import { isReqPosInt, parseIdParam, readJsonBody } from '@/lib/server/params';
+import { isReqPosInt, liveMaterial, materialNotFoundResponse, parseIdParam, readJsonBody } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
@@ -20,8 +20,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const pid = parseIdParam(id);
   if (pid === null) return NextResponse.json({ error: '参数非法' }, { status: 400 });
   const db = getDb();
-  const row = db.select().from(materials).where(eq(materials.id, pid)).all()[0];
-  if (!row || row.deletedAt) return NextResponse.json({ error: '材料不存在' }, { status: 404 });
+  // 在册口径单源 liveMaterial（存在且未软删）
+  const row = liveMaterial(pid);
+  if (!row) return materialNotFoundResponse();
   const progress = db
     .select()
     .from(learningProgress)
@@ -99,15 +100,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   /* 移动前置校验：材料存在未删、目标卷存在、无进行中任务。
    * 任务占用是硬闸——导入/重 STT/重译以绝对路径往材料目录写产物，迁移中
    * 改道会把产物散落旧路径（伪就绪/伪失败）；完成后再移 */
+  let movePaths: { mediaPath: string | null; peaksPath: string | null } | null = null;
   const move =
     targetId !== null
       ? (() => {
-          const row = db
-            .select({ collectionId: materials.collectionId, deletedAt: materials.deletedAt })
-            .from(materials)
-            .where(eq(materials.id, pid))
-            .all()[0];
-          if (!row || row.deletedAt) return 'no-material' as const;
+          // 在册口径单源 liveMaterial（存在且未软删；collectionId 整行自带）
+          const row = liveMaterial(pid);
+          if (!row) return 'no-material' as const;
+          movePaths = { mediaPath: row.mediaPath, peaksPath: row.peaksPath };
           if (row.collectionId === targetId) return null;
           const target = db
             .select({ id: collections.id })
@@ -119,7 +119,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           return { from: row.collectionId, to: targetId };
         })()
       : null;
-  if (move === 'no-material') return NextResponse.json({ error: '材料不存在' }, { status: 404 });
+  if (move === 'no-material') return materialNotFoundResponse();
   if (move === 'no-target') return NextResponse.json({ error: '目标材料集不存在' }, { status: 404 });
   if (move === 'busy') {
     return NextResponse.json(
@@ -136,13 +136,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   let mediaPath: string | null = null;
   let peaksPath: string | null = null;
   if (move) {
-    const cur = db
-      .select({ mediaPath: materials.mediaPath, peaksPath: materials.peaksPath })
-      .from(materials)
-      .where(eq(materials.id, pid))
-      .all()[0];
-    mediaPath = cur?.mediaPath ?? null;
-    peaksPath = cur?.peaksPath ?? null;
+    // media/peaks 取自 liveMaterial 行（存在性校验同源，不再二次查询）
+    mediaPath = movePaths?.mediaPath ?? null;
+    peaksPath = movePaths?.peaksPath ?? null;
     const prefix = `${move.from}/${pid}/`;
     const badMedia = (mediaPath && !mediaPath.startsWith(prefix)) || (peaksPath && !peaksPath.startsWith(prefix));
     const badRecording = db
