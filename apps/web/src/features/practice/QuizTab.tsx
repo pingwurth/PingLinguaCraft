@@ -14,7 +14,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { api, type JobDTO } from '@/lib/api';
 import { errMsg } from '@/lib/format';
 import { isLoadFailure } from '@/lib/queries';
-import { quizTypeLabel } from '@/lib/quiz';
+import { quizTypeLabel, type Quiz } from '@/lib/quiz';
 import { INPUT_CLS, PRIMARY_BTN_SM, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 import type { WrongDTO } from './types';
 
@@ -28,16 +28,6 @@ function optionTone(right: boolean, wrongPick: boolean, picked: boolean): string
   if (picked) return 'border-shell-seal bg-primary-fixed/50 text-shell-seal';
   return 'border-surface-container-high text-on-surface hover:bg-surface-container-low';
 }
-
-/** 测验数据（与 lib/quiz 的 zod schema 对应的客户端形态） */
-type QQuizData = {
-  title: string;
-  questions: Array<
-    | { type: 'choice'; stem: string; options: string[]; answer: number; explanation: string }
-    | { type: 'cloze'; sentence: string; answer: string; hint?: string; explanation: string }
-    | { type: 'qa'; question: string; referenceAnswer: string; explanation?: string }
-  >;
-};
 
 /** 判分结果项（attemptId 供问答自评回写） */
 interface GradeResult {
@@ -78,7 +68,7 @@ export function QuizTab({ materialId, active }: { materialId: number; active: bo
   /* 最新测验 */
   const quizQuery = useQuery({
     queryKey: ['quiz', materialId],
-    queryFn: () => api<{ quiz: { artifactId: number; provider: string | null; data: QQuizData } | null; wrongCount: number }>(`/api/materials/${materialId}/quiz`),
+    queryFn: () => api<{ quiz: { artifactId: number; provider: string | null; data: Quiz } | null; wrongCount: number }>(`/api/materials/${materialId}/quiz`),
     enabled: everActive,
   });
 

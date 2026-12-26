@@ -7,8 +7,9 @@ import type { QuizQuestion } from '@/lib/quiz';
 /** 错题形态（GET /api/materials/[id]/quiz/attempt 的 wrong 元素；材料页测验页签与演练场页共用） */
 export interface WrongDTO {
   id: number;
-  type: string;
-  /** 题目原文，形态取 lib/quiz 的 zod 契约（同源，schema 增删字段时这里跟着报错） */
+  /** 题型，取 lib/quiz 的 zod 契约（同源，schema 改题型时这里跟着报错） */
+  type: QuizQuestion['type'];
+  /** 题目原文，同上取 zod 契约 */
   question: QuizQuestion;
   userAnswer: string | null;
   createdAt: string;
