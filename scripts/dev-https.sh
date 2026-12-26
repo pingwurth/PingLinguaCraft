@@ -11,7 +11,7 @@
 # 终止 TLS 后字节级透传——Range/206 流式语义与裸 next start 完全一致。
 #
 # 用法：
-#   ./scripts/dev-https.sh [代理端口]      # 默认 3443（上游固定 127.0.0.1:3000）
+#   ./scripts/dev-https.sh [代理端口]      # 默认 3443（上游 127.0.0.1:3000，见 UPSTREAM_PORT；两者不能相同）
 # 环境变量：
 #   LAN_IP=192.168.x.x   ./scripts/dev-https.sh   # 多网卡机器显式指定局域网 IP
 # 前置：
@@ -26,6 +26,11 @@ set -euo pipefail
 PORT="${1:-3443}"
 UPSTREAM_PORT=3000                     # 上游 next start 的端口（dev-https 需要它独占）
 UPSTREAM="http://127.0.0.1:$UPSTREAM_PORT"
+# 代理端口与上游端口相同时，TLS 反代要到构建、拉起上游之后才绑定失败——入口处直接拦下
+if [[ "$PORT" == "$UPSTREAM_PORT" ]]; then
+  echo "代理端口与上游端口不能相同（均为 $PORT）。用法：$0 [代理端口]，默认 3443" >&2
+  exit 1
+fi
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CERT_DIR="$ROOT/certs"
 RUN_DIR="$HOME/.pinglc/run"
@@ -91,11 +96,11 @@ fi
 # 构建期间端口可能被占：spawn 前再探一次
 require_upstream_port_free
 # 后台启动上游 next start（HTTP 仅回环）：lib.sh 的 spawn_group（与 start.sh 共用），
-# 退出/中断时按进程组整体回收——只 kill 包装进程会留下 next-server 孙进程占着 3000
-echo "启动上游 next start（127.0.0.1:3000）..."
+# 退出/中断时按进程组整体回收——只 kill 包装进程会留下 next-server 孙进程占着上游端口
+echo "启动上游 next start（127.0.0.1:$UPSTREAM_PORT）..."
 # 回收逻辑先于 spawn 注册：spawn 之后任何一步失败/中断（set -e 退出、Ctrl+C）都会
 # 触发 EXIT trap——若 trap 注册太晚（spawn_group 的 3s 检测误报失败后脚本已退），
-# 已拉起的 next start 会成为孤儿进程占住 3000
+# 已拉起的 next start 会成为孤儿进程占住上游端口
 UPSTREAM_PID_FILE="$RUN_DIR/dev-https-upstream.pid"
 cleanup() {
   local pid
