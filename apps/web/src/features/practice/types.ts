@@ -12,7 +12,10 @@ export interface WrongDTO {
    * 所以是 string 而不是 QuizQuestion['type']（显示走 quizTypeLabel，未知题型原样显示）
    */
   type: string;
-  /** 题目原文（合规件据即 zod 契约形态；脏行的题面取值由 quizStem 容错） */
+  /**
+   * 题目原文。合规数据即 zod 契约形态；脏行（库里的原始 JSON，没有校验）只有题面取值由 quizStem 容错，
+   * 以下标方式读 options / answer / referenceAnswer 的答案区仍是严格形态
+   */
   question: QuizQuestion;
   userAnswer: string | null;
   createdAt: string;

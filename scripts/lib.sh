@@ -215,5 +215,9 @@ web_build_stale() { # $1=仓库根；需要重做返回 0
 # ---- 执行生产构建，成功后落完成戳（要不要建由调用方先用 web_build_stale 判断）----
 web_build() { # $1=仓库根；成功返回 0，构建失败返回非 0
   pnpm --dir "$1" --filter @pinglc/web build || return 1
-  touch "$1/apps/web/.next/BUILD_OK"
+  # 落不了戳就不能当成功返回（下次还会重建），但要把原因说出来：dev-https.sh 在 set -e 下会就此静默退出
+  touch "$1/apps/web/.next/BUILD_OK" || {
+    printf '[失败] 构建已成功，但写不了完成戳 %s（.next 被清掉或只读？）\n' "$1/apps/web/.next/BUILD_OK" >&2
+    return 1
+  }
 }

@@ -20,12 +20,14 @@ const LIB = fileURLToPath(new URL('../../../scripts/lib.sh', import.meta.url));
 const T0 = new Date('2026-01-01T00:00:00Z');
 const at = (seconds) => new Date(T0.getTime() + seconds * 1000);
 
-/** web_build_stale 盯的全部输入 + .next/BUILD_ID（相对仓库根） */
+/** web_build_stale 盯的全部输入（固定项各一 + 通配项各一）+ .next/BUILD_ID（相对仓库根） */
 const INPUTS = [
   'apps/web/src/app/page.tsx',
   'apps/web/package.json',
   'apps/web/tsconfig.json',
   'apps/web/next.config.ts',
+  'apps/web/postcss.config.mjs',
+  'apps/web/.env.local',
   'packages/core/src/index.ts',
   'packages/core/package.json',
   'package.json',
@@ -173,10 +175,11 @@ test('web_build：构建成功才落完成戳；构建失败不落戳且返回�
     const bin = join(root, 'bin');
     const callLog = join(root, 'pnpm.log');
     mkdirSync(bin);
-    // 桩按 web_build 的调用形式解析参数：pnpm --dir <仓库根> --filter @pinglc/web build（仓库根是第 2 个参数）
+    // 桩按 web_build 的调用形式解析参数：pnpm --dir <仓库根> --filter @pinglc/web build（仓库根是第 2 个参数）。
+    // 像真实构建一样产出 BUILD_ID（失败的构建不产出）：完成戳必须落在它之后，这条顺序由结尾的断言守着
     writeFileSync(
       join(bin, 'pnpm'),
-      '#!/bin/sh\nmkdir -p "$2/apps/web/.next" && echo "$@" >> "$FAKE_PNPM_LOG"\nexit "${FAKE_PNPM_EXIT:-0}"\n',
+      '#!/bin/sh\nmkdir -p "$2/apps/web/.next"\necho "$@" >> "$FAKE_PNPM_LOG"\n[ "${FAKE_PNPM_EXIT:-0}" = 0 ] && echo x > "$2/apps/web/.next/BUILD_ID"\nexit "${FAKE_PNPM_EXIT:-0}"\n',
       { mode: 0o755 }
     );
     const stamp = join(root, 'apps/web/.next/BUILD_OK');
@@ -194,6 +197,9 @@ test('web_build：构建成功才落完成戳；构建失败不落戳且返回�
       readFileSync(callLog, 'utf8').trim().split('\n'),
       [expectedCall, expectedCall]
     );
+    assert.equal(stale(root), false, '落戳之后必须被判为不需要重建（完成戳晚于 BUILD_ID）');
+    setMtime(stamp, 0);
+    assert.equal(stale(root), true, '完成戳早于 BUILD_ID（先落戳后构建）说明构建产物不是这次构建的');
   } finally {
     cleanup(root);
   }

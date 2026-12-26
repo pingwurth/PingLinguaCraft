@@ -136,23 +136,24 @@ start_web() {
       fail "web 已在运行但记录不到运行模式（PID $pid，多半是旧版脚本起的 dev 服务）——要以 prod 模式运行请先 ./scripts/stop.sh web"
       return 1
     fi
-    # 换模式不是幂等操作：退出码必须是失败，否则按退出码判断的调用方（脚本 / 验收）
-    # 会以为已经以请求的模式启动。请求 dev 时放行（保持幂等）
+    # 已记录的模式与请求的不同 = 换模式，不是幂等操作：退出码必须是失败，否则按退出码判断的
+    # 调用方（脚本 / 验收）会以为已经以请求的模式启动
     if [[ -n "$running" && "$running" != "$mode" ]]; then
       fail "web 正以 $running 模式运行（PID $pid），无法再以 $mode 模式启动——请先 ./scripts/stop.sh web"
       return 1
     fi
     warn "web 已在运行（PID $pid，${running:-未知} 模式），日志 $RUN_DIR/web.log"
-    # prod 没有热更新：源码已比构建产物新时，在跑的仍是旧构建——只提醒、不擅自重启正在使用的服务。
+    # prod 没有热更新：在跑的进程持有的是启动那一刻的构建，之后磁盘上的产物再怎么变它也不会重载——
+    # 判据已失效（多半是源码更新）时只提醒、不擅自重启正在使用的服务。
     # 按「实际在跑的」模式判断而不是请求的模式：旧版脚本起的服务没有 web.mode（未知），它多半是 dev
     if [[ "$running" == "prod" ]] && web_build_stale "$ROOT"; then
-      hint "源码已比生产构建新，当前跑的仍是旧构建——重建请 ./scripts/stop.sh web 后重新 ./scripts/start.sh prod（或 web prod，只起 web）"
+      hint "生产构建已失效（多半是源码更新），当前跑的仍是旧构建——重建请 ./scripts/stop.sh web 后重新 ./scripts/start.sh prod（或 web prod，只起 web）"
     fi
     return 0
   fi
   web_port_free || return 1
   if [[ "$mode" == "prod" ]]; then
-    # 判据与构建都在 lib.sh（与 dev-https.sh 同源）：要不要重建以「上次构建成功完成」的完成戳为准
+    # 判据与构建都在 lib.sh（与 dev-https.sh 同源）：跑过 dev / 没构建完 / 比源码旧都要重建，见 web_build_stale 头注释
     if web_build_stale "$ROOT"; then
       info "生产构建缺失、比源码旧，或跑过 dev / 上次没构建完，重新构建（next build，约 20~60 秒）..."
       web_build "$ROOT" || return 1

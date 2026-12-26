@@ -36,7 +36,8 @@ PORT=$((10#$PORT))
 # 不按 EUID 一刀切——系统开了 ip_unprivileged_port_start=0 或给了 CAP_NET_BIND_SERVICE 时普通用户也能绑，
 # 所以直接按反代的方式（0.0.0.0）试绑一次，绑不上才拦
 if (( PORT < 1024 )) && (( EUID != 0 )); then
-  # 失败原因原样带出来（EACCES 无权绑定 / EADDRINUSE 已被占用 / node 缺失……），不猜
+  # 失败原因原样带出来（EACCES 无权绑定 / EADDRINUSE 已被占用 / node 缺失……），不猜。
+  # 重定向顺序是刻意的：先把 stderr 并进命令替换的输出，再把 stdout 丢掉（写成 >/dev/null 2>&1 就什么都捕不到）
   probe_err="$(node -e "const s=require('node:net').createServer();s.once('error',e=>{console.error(e.code||e.message);process.exit(1)});s.listen(process.argv[1],'0.0.0.0',()=>s.close(()=>process.exit(0)))" "$PORT" 2>&1 >/dev/null)" || {
     echo "代理端口 $PORT 试绑失败（${probe_err:-未知原因}）。请换一个端口：$0 <代理端口>（默认 3443）" >&2
     exit 1
@@ -118,11 +119,12 @@ mkcert -cert-file "$CERT_DIR/dev.crt" -key-file "$CERT_DIR/dev.key" \
 
 echo "证书已生成于 $CERT_DIR（已加入 .gitignore，不会入库）"
 
-# 生产构建的判定与执行都与 start.sh prod 同源（lib.sh 的 web_build_stale / web_build）：
-# 产物缺失、比源码旧，或上次没构建完，都重建——否则改完代码直接起会是陈旧构建或半成品
+# 生产构建的判定与执行都与 start.sh prod 同源（lib.sh 的 web_build_stale / web_build）：跑过 dev、
+# 没构建完、或比源码旧都重建——否则起服务用的是陈旧构建、半成品或被 dev 污染的产物。
+# 构建本身走 web_build（不依赖当前目录）；下面的 cd 是给 pnpm exec next start 解析依赖用的
 cd "$ROOT/apps/web"
 if web_build_stale "$ROOT"; then
-  echo "生产构建缺失、比源码旧，或跑过 dev / 上次没构建完，先执行 pnpm build ..."
+  echo "生产构建缺失、比源码旧，或跑过 dev / 上次没构建完，先重新构建（next build，约 20~60 秒）..."
   web_build "$ROOT"
 fi
 
