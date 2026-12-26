@@ -9,9 +9,13 @@ const nextConfig = {
   serverExternalPackages: ['better-sqlite3'],
 };
 
-// 按运行阶段产出配置。serwist（PWA Service Worker：sw.ts 源文件 → 构建期注入资源清单）
-// 只在生产构建需要，且它挂的是 webpack 钩子——开发阶段连构造都不构造：dev 走 Turbopack，
-// 构造它会换来「不支持 Turbopack」的告警
+/**
+ * 按运行阶段产出配置。serwist（PWA Service Worker：sw.ts 源文件 → 构建期注入资源清单）
+ * 只在生产构建需要，且它挂的是 webpack 钩子——开发阶段连构造都不构造：dev 走 Turbopack，
+ * 构造它会换来「不支持 Turbopack」的告警
+ * @param phase Next 传入的运行阶段（开发服务 / 生产构建 / 生产服务）
+ * @returns 该阶段对应的 next 配置
+ */
 const configForPhase = (phase: string) =>
   phase === PHASE_DEVELOPMENT_SERVER
     ? nextConfig

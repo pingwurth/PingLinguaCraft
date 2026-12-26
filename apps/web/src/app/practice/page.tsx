@@ -14,7 +14,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { errMsg } from '@/lib/format';
 import { isLoadFailure } from '@/lib/queries';
-import { quizTypeLabel } from '@/lib/quiz';
+import { quizTypeLabel, type QuizQuestion } from '@/lib/quiz';
 import type { WrongDTO } from '@/features/practice/types';
 
 /** 材料行（演练入口用） */
@@ -26,13 +26,24 @@ interface PracticeMaterial {
   mediaDurationMs: number | null;
 }
 
-/** 全局错题形态 */
+/** 全局错题形态（题目直接持有接口给的对象，不做序列化往返） */
 interface GlobalWrong {
   materialId: number;
-  type: string;
-  questionJson: string;
+  type: QuizQuestion['type'];
+  question: QuizQuestion;
   userAnswer: string | null;
   createdAt: string;
+}
+
+/**
+ * 题面：三种题型各取自己的题面字段
+ * @param q 题目（lib/quiz 的 zod 契约形态）
+ * @returns 选择题题干 / 填空题挖空后的句子 / 问答题问题
+ */
+function stemOf(q: QuizQuestion): string {
+  if (q.type === 'choice') return q.stem;
+  if (q.type === 'cloze') return q.sentence;
+  return q.question;
 }
 
 /**
@@ -114,7 +125,7 @@ export default function PracticePage() {
             (w): GlobalWrong => ({
               materialId: m.id,
               type: w.type,
-              questionJson: JSON.stringify(w.question),
+              question: w.question,
               userAnswer: w.userAnswer,
               createdAt: w.createdAt,
             })
@@ -207,13 +218,7 @@ export default function PracticePage() {
     return (
       /* 错题条目卡 */
       (recentWrong.data ?? []).map((w, i) => {
-        // 渲染期 JSON.parse 逐条防护：单行脏数据（历史手工改动/截断）不再炸整页
-        let q: { stem?: string; sentence?: string; question?: string } = {};
-        try {
-          q = JSON.parse(w.questionJson) as typeof q;
-        } catch {
-          q = {};
-        }
+        const q = stemOf(w.question);
         return (
           <Link
             key={i}
@@ -225,7 +230,7 @@ export default function PracticePage() {
               <span className="mr-1 text-outline">
                 [{quizTypeLabel(w.type)}]
               </span>
-              {q.stem ?? q.sentence ?? q.question}
+              {q}
             </p>
             {/* 你的作答（self-ok = 问答题自评「我掌握了」，非未掌握） */}
             {w.userAnswer && (

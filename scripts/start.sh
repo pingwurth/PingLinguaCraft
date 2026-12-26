@@ -24,7 +24,8 @@
 # 用法：
 #   ./scripts/start.sh            # 启动全部（engine + web dev）
 #   ./scripts/start.sh engine     # 仅启动 AI 引擎
-#   ./scripts/start.sh web        # 仅启动 Web（dev）
+#   ./scripts/start.sh web        # 仅启动 Web（dev；不碰引擎）
+#   ./scripts/start.sh web prod   # 仅以生产模式启动 Web（不碰引擎）
 #   ./scripts/start.sh prod       # engine + Web 生产模式（页面跳转瞬时完成）
 #   SKIP_WAIT=1 ./scripts/start.sh   # 后台拉起即返回，不等待健康检查（dev 也不预热）
 # 手机联调（HTTPS / PWA / 录音）请改用 ./scripts/dev-https.sh
@@ -41,6 +42,8 @@ mkdir -p "$RUN_DIR"
 info() { printf '\033[1;34m[启动]\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m[就绪]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[跳过]\033[0m %s\n' "$*"; }
+# 非致命异常（步骤跑了但结果不完整）：标签用 [警告]——与「这一步被跳过」的 [跳过] 区分开
+alert() { printf '\033[1;33m[警告]\033[0m %s\n' "$*"; }
 # 处置建议（启动失败后的后续动作提示）：与 fail 同流打 stderr——stdout/stderr
 # 分开重定向时原因与建议不错序；标签用 [提示] 而非 [跳过]，语义不同
 hint() { printf '\033[1;36m[提示]\033[0m %s\n' "$*" >&2; }
@@ -95,10 +98,34 @@ start_engine() {
   return 1
 }
 
+# ---- web 端口占用拦截：返回 0 = 空闲；1 = 已占用（原因与提示已输出）----
+web_port_free() {
+  local holder
+  holder="$(port_pid "$WEB_PORT")"
+  if [[ -z "$holder" ]]; then return 0; fi
+  fail "端口 $WEB_PORT 已被 $(pid_desc "$holder") 占用（非本脚本管理），请先处理后再启动"
+  # 占用者疑似 next 进程时追加专属告警：next dev 与 next start 共用 apps/web/.next，
+  # 并存会互相污染构建产物（症状：全站 client-side exception / 页面卡「装载中」）。
+  # 识别约束：pid_matches 在无 procfs 平台 fail-open 恒真，须先显式判定 /proc
+  # 存在才可信，否则任意占用者都会被误报为 next；特征取 lib.sh 的 WEB_PATTERN（与
+  # stop.sh 同一判据，防「nextcloud」类子串误命中）。处置统一指向 stop.sh（其组杀有
+  # 「组长命令行命中本服务特征」安全约束）：不直接建议 kill -- -PGID——手动起的 next
+  # start 与终端共享进程组，裸组杀会连带用户的 shell/编辑器
+  if [[ -d /proc ]] && pid_matches "$holder" "$WEB_PATTERN"; then
+    hint "占用者疑似 next 进程：它与 next dev 共用 apps/web/.next，并存会互相污染构建产物"
+    hint "可先运行 ./scripts/stop.sh web 安全清理（识别/组杀约束见其脚本注释），再重新启动"
+  fi
+  return 1
+}
+
 # ---- 启动 Web 应用 ----
 # $1=运行模式：dev（默认）| prod；两种模式互斥占用同一端口与 .next
 start_web() {
   local mode="${1:-dev}" pid running
+  if [[ "$mode" != "dev" && "$mode" != "prod" ]]; then
+    echo "用法: $0 [all|engine|web|prod]（web 后可跟 dev|prod）" >&2
+    return 2
+  fi
   pid="$(service_pid "$RUN_DIR/web.pid" "$WEB_PATTERN" web)"
   if [[ -n "$pid" ]]; then
     running="$(cat "$RUN_DIR/web.mode" 2>/dev/null || true)"
@@ -109,30 +136,21 @@ start_web() {
       return 1
     fi
     warn "web 已在运行（PID $pid，${running:-未知} 模式），日志 $RUN_DIR/web.log"
+    # prod 没有热更新：源码已比构建产物新时，在跑的仍是旧构建——只提醒、不擅自重启正在使用的服务
+    if [[ "$mode" == "prod" ]] && web_build_stale "$ROOT"; then
+      hint "源码已比生产构建新，当前跑的仍是旧构建——重建请 ./scripts/stop.sh web 后重新 ./scripts/start.sh prod"
+    fi
     return 0
   fi
-  local holder
-  holder="$(port_pid "$WEB_PORT")"
-  if [[ -n "$holder" ]]; then
-    fail "端口 $WEB_PORT 已被 $(pid_desc "$holder") 占用（非本脚本管理），请先处理后再启动"
-    # 占用者疑似 next 进程时追加专属告警：next dev 与 next start 共用 apps/web/.next，
-    # 并存会互相污染构建产物（症状：全站 client-side exception / 页面卡「装载中」）。
-    # 识别约束：pid_matches 在无 procfs 平台 fail-open 恒真，须先显式判定 /proc
-    # 存在才可信，否则任意占用者都会被误报为 next；特征取 lib.sh 的 WEB_PATTERN（与
-    # stop.sh 同一判据，防「nextcloud」类子串误命中）。处置统一指向 stop.sh（其组杀有
-    # 「组长命令行命中本服务特征」安全约束）：不直接建议 kill -- -PGID——手动起的 next
-    # start 与终端共享进程组，裸组杀会连带用户的 shell/编辑器
-    if [[ -d /proc ]] && pid_matches "$holder" "$WEB_PATTERN"; then
-      hint "占用者疑似 next 进程：它与 next dev 共用 apps/web/.next，并存会互相污染构建产物"
-      hint "可先运行 ./scripts/stop.sh web 安全清理（识别/组杀约束见其脚本注释），再重新启动"
-    fi
-    return 1
-  fi
+  web_port_free || return 1
   if [[ "$mode" == "prod" ]]; then
     # 判据在 lib.sh 的 web_build_stale（与 dev-https.sh 同源）：dev 启动会清掉生产构建，所以用完 dev 回到 prod 自动重建
     if web_build_stale "$ROOT"; then
       info "生产构建缺失或比源码旧，重新构建（next build，约 20~60 秒）..."
       pnpm --dir "$ROOT" --filter @pinglc/web build || return 1
+      # 构建耗时 20~60 秒，期间端口可能被占：spawn 前再探一次——否则 next start 立刻 EADDRINUSE 退出，
+      # 而后面的 wait_http 会把占用者当成「已就绪」，脚本以成功退出、用户访问的却是别人的进程
+      web_port_free || return 1
     fi
     info "启动 Web 应用（next start :$WEB_PORT）..."
     spawn_group "$RUN_DIR/web.pid" "$RUN_DIR/web.log" \
@@ -153,16 +171,22 @@ start_web() {
     cleanup_failed_spawn web
     return 1
   fi
+  # wait_http 只证明「有人应答」：spawn 之后端口若被抢占，应答的可能是占用者——以自身进程存活为准
+  if [[ -z "$(alive_pid "$RUN_DIR/web.pid")" ]]; then
+    fail "web 进程在就绪检查前已退出（端口可能被抢占），最近日志："
+    tail -n 20 "$RUN_DIR/web.log" >&2 || true
+    return 1
+  fi
   ok "web 已就绪（$mode）: http://localhost:$WEB_PORT"
   # dev 路由预热：Next dev 的每个路由（页面与 API）都是首访才编译（单条 1~4 秒，表现为
   # 「点了不动」「装载中数秒」）。就绪后把全部路由请求一遍，编译在用户点击前做完；
   # 预热失败不影响服务可用性，只是没预热到的路由首访慢一次
   if [[ "$mode" == "dev" ]]; then
-    info "预热路由（编译全部页面与 API）..."
+    info "预热路由（编译全部页面与路由处理器）..."
     if node "$ROOT/apps/web/scripts/dev-warmup.mjs" --base "http://localhost:$WEB_PORT"; then
       ok "路由预热完成"
     else
-      warn "部分路由未预热成功——这些路由首次访问仍会慢一次（不影响功能）"
+      alert "部分路由未预热成功——这些路由首次访问仍会慢一次（不影响功能）"
     fi
   fi
 }
@@ -174,7 +198,7 @@ case "${1:-all}" in
   all)    start_engine || exit 1
           start_web ;;
   engine) start_engine ;;
-  web)    start_web ;;
+  web)    start_web "${2:-dev}" ;;
   prod)   start_engine || exit 1
           start_web prod ;;
   *) echo "用法: $0 [all|engine|web|prod]" >&2; exit 2 ;;
