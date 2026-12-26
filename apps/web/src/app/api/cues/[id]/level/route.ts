@@ -14,7 +14,7 @@ import { parseIdParam, cueNotFound, isForceFlag, readJsonBody } from '@/lib/serv
 export const runtime = 'nodejs';
 
 /**
- * POST —— 发起关卡生成（幂等：已有产物时 force=1 才重生成）
+ * POST —— 发起关卡生成（幂等：已有产物时 force 显式 true 才重生成）
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

@@ -11,8 +11,13 @@
 export const WRITE_TEXT_MAX = 600;
 
 /**
- * 划词问侍读的引用长度上限（选中 2~600 字弹「问侍读」）。与 WRITE_TEXT_MAX 数值巧合
- * 相同但业务口径无关——后续单独放宽 / 收紧任一侧都不连带另一侧
+ * 划词问侍读的引用长度下界（与上界合成「选中 2~600 字弹问侍读」）
+ */
+export const SELECTION_QUOTE_MIN = 2;
+
+/**
+ * 划词问侍读的引用长度上限。与 WRITE_TEXT_MAX 数值巧合相同但业务口径无关——
+ * 后续单独放宽 / 收紧任一侧都不连带另一侧
  */
 export const SELECTION_QUOTE_MAX = 600;
 

@@ -9,7 +9,7 @@ import { getDb } from '@/lib/db';
 import { cues } from '@/lib/db/schema';
 import { enginePost, EngineError } from '@/lib/server/engine';
 import { resolveProfile, toEngineProfile } from '@/lib/server/providers';
-import { parseIdParam, cueNotFound, readJsonBody } from '@/lib/server/params';
+import { parseIdParam, cueNotFound, isOptPosInt, readJsonBody } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
@@ -26,12 +26,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (body.direction !== undefined && body.direction !== 'en2zh' && body.direction !== 'zh2en') {
     return NextResponse.json({ error: 'direction 须为 en2zh / zh2en' }, { status: 400 });
   }
+  // 档案 id 防御：脏值此前进 resolveProfile 的 === 比对静默失配、回落默认档案
+  if (!isOptPosInt(body.profileId)) {
+    return NextResponse.json({ error: 'profileId 须为正整数' }, { status: 400 });
+  }
   const direction = body.direction ?? 'en2zh';
   const db = getDb();
-  // 句段存在性单源闸（此前行内自查）
-  const notFound = cueNotFound(pid);
-  if (notFound) return notFound;
-  const cue = db.select().from(cues).where(eq(cues.id, pid)).get()!;
+  const cue = db.select().from(cues).where(eq(cues.id, pid)).get();
+  // 404 文案单源 cueNotFound（整行本路由必需，不为存在性多查一次；此处行必不存在，响应必非空）
+  if (!cue) return cueNotFound(pid)!;
 
   const sourceText = direction === 'en2zh' ? cue.textEn : (cue.textZh ?? '');
   if (!sourceText.trim()) {

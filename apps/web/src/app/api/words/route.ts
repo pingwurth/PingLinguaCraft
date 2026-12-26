@@ -6,8 +6,8 @@ import { NextResponse } from 'next/server';
 import { isEnglishWord, normalizeWord } from '@pinglc/core';
 import { and, eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
-import { cues, materials, wordBooks, words } from '@/lib/db/schema';
-import { isOptPosInt, readJsonBody } from '@/lib/server/params';
+import { cues, wordBooks, words } from '@/lib/db/schema';
+import { isOptPosInt, liveMaterial, readJsonBody } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
@@ -25,7 +25,9 @@ export async function POST(request: Request) {
   if (body === null) return NextResponse.json({ error: '请求体非法' }, { status: 400 });
   const raw = body.word?.trim();
   if (!raw) return NextResponse.json({ error: '单词不能为空' }, { status: 400 });
-  const lemma = normalizeWord(raw);
+  // 首尾框住标点先剥（划词常带 "(hello)" / "hello," 这类形态）：校验与落库 lemma 都用纯词形
+  const cleaned = raw.replace(/^[^\p{L}\p{N}'-]+|[^\p{L}\p{N}'-]+$/gu, '');
+  const lemma = normalizeWord(cleaned);
   // 形态校验（判据单源 core.isEnglishWord：含字母且恰一个词元）。拦纯数字 / 纯符号 /
   // 多词短语（此前能入本并进复习，下游按单词语义消费 lemma）；1980s / 3D / Mr. / café
   // 这类单个混合词形放行
@@ -72,7 +74,8 @@ export async function POST(request: Request) {
   let originMaterialId: number | null = body.materialId ?? null;
   if (
     originMaterialId !== null &&
-    !db.select({ id: materials.id }).from(materials).where(eq(materials.id, originMaterialId)).get()
+    // 出处材料按在册口径（软删行不再作语境，出处链接会指向 404）
+    !liveMaterial(originMaterialId)
   ) {
     originMaterialId = null;
   }

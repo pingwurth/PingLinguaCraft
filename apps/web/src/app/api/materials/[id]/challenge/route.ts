@@ -7,8 +7,8 @@
 import { NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
-import { challengeRecords, cues, learningProgress, materials } from '@/lib/db/schema';
-import { parseIdParam, readJsonBody } from '@/lib/server/params';
+import { challengeRecords, cues, learningProgress } from '@/lib/db/schema';
+import { materialNotFound, parseIdParam, readJsonBody } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
 
@@ -61,13 +61,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: 'score 必须为数字' }, { status: 400 });
   }
   const db = getDb();
-  // 材料存在性：伪造 id 会撞外键约束变 500，前置为 404
-  const material = db
-    .select({ id: materials.id })
-    .from(materials)
-    .where(eq(materials.id, materialId))
-    .all()[0];
-  if (!material) return NextResponse.json({ error: '材料不存在' }, { status: 404 });
+  // 材料存在性：伪造 id / 软删行会撞外键约束变 500，前置为 404（单源 materialNotFound）
+  const notFound = materialNotFound(materialId);
+  if (notFound) return notFound;
 
   const score = Math.max(0, Math.min(100, Math.round(raw)));
 

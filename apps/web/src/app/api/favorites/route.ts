@@ -74,11 +74,19 @@ export async function POST(request: Request) {
   if (!isReqPosInt(cueId)) {
     return NextResponse.json({ error: '缺少或非法 cueId' }, { status: 400 });
   }
-  // 归类可选：categoryId 是 favoriteCategories 外键，脏 id 此前直撞 FK / 绑定错误变 500
+  // 归类可选：categoryId 是 favoriteCategories 外键，形态脏 id 此前直撞绑定错误、
+  // 在册性脏 id 此前直撞 FK——两者都变 500
   if (!isOptPosInt(body.categoryId)) {
     return NextResponse.json({ error: 'categoryId 非法' }, { status: 400 });
   }
   const db = getDb();
+  if (
+    body.categoryId !== undefined &&
+    body.categoryId !== null &&
+    !db.select({ id: favoriteCategories.id }).from(favoriteCategories).where(eq(favoriteCategories.id, body.categoryId)).get()
+  ) {
+    return NextResponse.json({ error: '分类不存在' }, { status: 400 });
+  }
   // 收藏时写快照（原句/译文/出处材料）：cue 消亡后收藏仍可完整展示；
   // 字段清单由 favoriteSnapshotOf 单一来源（与 analyze 收藏路径共用）
   const cue = db

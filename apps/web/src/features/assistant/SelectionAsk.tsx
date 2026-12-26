@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { SELECTION_QUOTE_MAX } from '@/lib/limits';
+import { SELECTION_QUOTE_MAX, SELECTION_QUOTE_MIN } from '@/lib/limits';
 import { useAssistant } from './AssistantContext';
 
 /**
@@ -32,7 +32,7 @@ export function SelectionAsk() {
       hideTimer = setTimeout(() => {
         const sel = window.getSelection();
         const text = sel?.toString().trim() ?? '';
-        if (!sel || text.length < 2 || text.length > SELECTION_QUOTE_MAX) {
+        if (!sel || text.length < SELECTION_QUOTE_MIN || text.length > SELECTION_QUOTE_MAX) {
           setSelection(null);
           return;
         }
