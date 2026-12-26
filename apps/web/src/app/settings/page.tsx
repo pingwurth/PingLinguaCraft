@@ -21,6 +21,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { ENGINE_STATUS_META, engineStatusOf } from '@/lib/engine-status';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { api, type EngineInfo, type ProviderDTO } from '@/lib/api';
+import { errMsg } from '@/lib/format';
 import { ApiError, type EngineCapabilities, type JobDTO, type TtsVoiceOptions } from '@pinglc/core';
 import { parseParamsJson, ttsEngineOf } from '@/lib/providers';
 import { resetTtsVersion } from '@/lib/ttsUrl';
@@ -461,9 +462,11 @@ export default function SettingsPage() {
   /* 进页回查在途任务是否已落地：回查返回前不知道有没有任务在跑，下载键先禁用（防这空档里
      再点出一个重复任务） */
   const [jobLookupDone, setJobLookupDone] = useState(false);
-  /* 回查失败态与重试节拍（tick 变化重跑回查）：失败不静默——下载键保持禁用（不放行，
-     防看不见在途任务时点出重复下载），但给出原因与重试入口，不让用户面对无声置灰 */
-  const [jobLookupError, setJobLookupError] = useState(false);
+  /* 回查失败原因 / 重试节拍 / 回查在途（tick 变化重跑回查）：失败不静默——下载键保持
+     禁用（不放行，防看不见在途任务时点出重复下载），但带原因给出重试入口；重试期间
+     保留原因并切「重试中…」，不让下载键回到无声置灰 */
+  const [jobLookupError, setJobLookupError] = useState<string | null>(null);
+  const [jobLookupChecking, setJobLookupChecking] = useState(false);
   const [jobLookupTick, setJobLookupTick] = useState(0);
   const startDownload = useMutation({
     mutationFn: () => api<{ jobId: string }>('/api/engine/models/kokoro', { method: 'POST' }),
@@ -519,16 +522,27 @@ export default function SettingsPage() {
       setJobLookupDone(true);
       return;
     }
-    setJobLookupError(false);
+    let cancelled = false;
+    setJobLookupChecking(true);
     api<{ jobs: JobDTO[] }>('/api/jobs')
       .then((r) => {
+        if (cancelled) return;
         const running = r.jobs.find(
           (j) => j.type === 'model_download' && (j.status === 'queued' || j.status === 'running')
         );
         if (running) setModelJobId(running.id);
         setJobLookupDone(true); // 回查成功：有在途任务则任务态接管禁用，无则放行下载键
+        setJobLookupError(null);
+        setJobLookupChecking(false);
       })
-      .catch(() => setJobLookupError(true));
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setJobLookupError(errMsg(err)); // 失败带原因；下载键保持禁用（不放行防重复下载）
+        setJobLookupChecking(false);
+      });
+    return () => {
+      cancelled = true; // 卸载/重触发丢弃过期响应：慢失败不得覆盖新一轮成功
+    };
   }, [modelJobId, jobLookupTick]);
 
   /* 下载成功后刷新引擎能力（翻转「已就绪」徽标；按状态变更触发一次）。
@@ -1062,14 +1076,22 @@ export default function SettingsPage() {
                   >
                     {startDownload.isPending ? '提交中…' : '下载模型'}
                   </button>
-                  {/* 回查失败（GET /api/jobs 失败）：下载键因防重复而保持禁用，这里给原因与重试 */}
-                  {jobLookupError && (
-                    <span role="alert" className="flex items-center gap-1.5 text-label-md text-destructive">
-                      任务回查失败
-                      <button type="button" className={SECONDARY_BTN_SM} onClick={() => setJobLookupTick((t) => t + 1)}>
-                        重试
+                  {/* 回查失败（GET /api/jobs 失败）：下载键因防重复而保持禁用，这里带原因给重试
+                      （alert 只挂文字，按钮放实时播报区外） */}
+                  {jobLookupError !== null && (
+                    <>
+                      <span role="alert" className="text-label-md text-destructive">
+                        任务回查失败：{jobLookupError}
+                      </span>
+                      <button
+                        type="button"
+                        className={SECONDARY_BTN_SM}
+                        disabled={jobLookupChecking}
+                        onClick={() => setJobLookupTick((t) => t + 1)}
+                      >
+                        {jobLookupChecking ? '重试中…' : '重试'}
                       </button>
-                    </span>
+                    </>
                   )}
                   {/* 任务创建失败（POST /api/engine/models/kokoro 抛错）：不显示的话
                       按钮静默恢复可用，用户无从知道下载任务根本没建 */}

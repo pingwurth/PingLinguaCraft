@@ -92,13 +92,19 @@ export function QuizTab({ materialId, active }: { materialId: number; active: bo
 
   /* 常驻挂载丢掉了 useQuery 的 refetchOnMount：页签再次激活时补一次重取，错题回顾的
      ['quiz-wrong'] 查询一并失效重取（别让题面与回顾两份数据各旧各的）——否则另一台
-     设备生成的测验 / 错题数要等窗口聚焦才刷新。守卫按 false→true 跳变判：挂载即激活
-     不重取（enabled 已触发装载），StrictMode 开发期 effect 双跑也不会误发 */
+     设备生成的测验 / 错题数要等窗口聚焦才刷新。守卫两层：仅 false→true 跳变触发
+     （挂载即激活由 enabled 装载、StrictMode 双跑不误发），且首次激活不重取——
+     渲染期 everActive 已让 enabled 发起装载，再 refetch 会取消重发、连发两份 */
   const prevActiveRef = useRef(active);
+  const firstActivationRef = useRef(true);
   useEffect(() => {
     const wasActive = prevActiveRef.current;
     prevActiveRef.current = active;
     if (!active || wasActive) return;
+    if (firstActivationRef.current) {
+      firstActivationRef.current = false;
+      return;
+    }
     void quizQuery.refetch();
     void qc.invalidateQueries({ queryKey: ['quiz-wrong', materialId] });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只随激活跳变触发；quizQuery 对象身份随查询状态变化，进依赖会无限重取
@@ -201,6 +207,46 @@ export function QuizTab({ materialId, active }: { materialId: number; active: bo
     queryFn: () => api<{ wrong: WrongDTO[] }>(`/api/materials/${materialId}/quiz/attempt`),
     enabled: showWrong,
   });
+
+  /** 错题回顾列表（早返回拍平四态：装载 / 失败 / 空 / 列表，不嵌套三元） */
+  const renderWrongList = () => {
+    if (wrong.isLoading) {
+      return <p className="text-body-sm text-on-surface-variant">装载中…</p>;
+    }
+    if (isLoadFailure(wrong)) {
+      /* 装载失败 ≠ 没有错题：装不出来落进「保持！」会误导（带原因） */
+      return <p className="text-body-sm text-destructive">错题装载失败：{errMsg(wrong.error)}</p>;
+    }
+    if ((wrong.data?.wrong ?? []).length === 0) {
+      return <p className="text-body-sm text-on-surface-variant">没有错题，保持！</p>;
+    }
+    return (
+      <div className="flex flex-col gap-2">
+        {(wrong.data?.wrong ?? []).map((w) => (
+          <div key={w.id} className="rounded-sm bg-surface-container-low p-3 text-body-sm">
+            <p className="font-medium">
+              <span className="mr-1 text-outline">[{quizTypeLabel(w.type)}]</span>
+              {w.question.type === 'choice' ? w.question.stem : w.question.type === 'cloze' ? w.question.sentence : w.question.question}
+            </p>
+            {w.userAnswer && w.userAnswer !== 'self-ok' && (
+              <p className="mt-1 text-destructive">你的作答：{w.userAnswer}</p>
+            )}
+            <p className="mt-1 text-shell-bamboo">
+              正确答案：
+              {w.question.type === 'choice'
+                ? w.question.options[w.question.answer]
+                : w.question.type === 'cloze'
+                  ? w.question.answer
+                  : w.question.referenceAnswer}
+            </p>
+            {'explanation' in w.question && w.question.explanation && (
+              <p className="mt-1 text-on-surface-variant">{w.question.explanation}</p>
+            )}
+          </div>
+        ))}
+      </div>
+    );
+  };
 
   const generating = genJobId !== null;
 
@@ -453,39 +499,7 @@ export function QuizTab({ materialId, active }: { materialId: number; active: bo
       {showWrong && (
         <section className="rounded-[8px] bg-surface-container-lowest p-4 shadow-sm">
           <h4 className="mb-3 text-title-sm text-on-surface">错题回顾</h4>
-          {wrong.isLoading ? (
-            <p className="text-body-sm text-on-surface-variant">装载中…</p>
-          ) : isLoadFailure(wrong) ? (
-            /* 装载失败 ≠ 没有错题：装不出来落进「保持！」会误导（带原因） */
-            <p className="text-body-sm text-destructive">错题装载失败：{errMsg(wrong.error)}</p>
-          ) : (wrong.data?.wrong ?? []).length === 0 ? (
-            <p className="text-body-sm text-on-surface-variant">没有错题，保持！</p>
-          ) : (
-            <div className="flex flex-col gap-2">
-              {(wrong.data?.wrong ?? []).map((w) => (
-                <div key={w.id} className="rounded-sm bg-surface-container-low p-3 text-body-sm">
-                  <p className="font-medium">
-                    <span className="mr-1 text-outline">[{quizTypeLabel(w.type)}]</span>
-                    {w.question.type === 'choice' ? w.question.stem : w.question.type === 'cloze' ? w.question.sentence : w.question.question}
-                  </p>
-                  {w.userAnswer && w.userAnswer !== 'self-ok' && (
-                    <p className="mt-1 text-destructive">你的作答：{w.userAnswer}</p>
-                  )}
-                  <p className="mt-1 text-shell-bamboo">
-                    正确答案：
-                    {w.question.type === 'choice'
-                      ? w.question.options[w.question.answer]
-                      : w.question.type === 'cloze'
-                        ? w.question.answer
-                        : w.question.referenceAnswer}
-                  </p>
-                  {'explanation' in w.question && w.question.explanation && (
-                    <p className="mt-1 text-on-surface-variant">{w.question.explanation}</p>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
+          {renderWrongList()}
         </section>
       )}
 
