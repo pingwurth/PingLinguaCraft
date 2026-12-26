@@ -132,14 +132,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
    * 前缀不符（历史脏数据），迁完后 remap/LIKE 改写会原样保留旧前缀 →
    * 「库指旧路径、文件已迁走」的死链还回 200（recordings 的 LIKE 前缀改写
    * 匹配不到的行会静默跳过，与 media/peaks 同类脏数据）。校验不过直接
-   * 409，一个文件都不动 */
-  let mediaPath: string | null = null;
-  let peaksPath: string | null = null;
+   * 409，一个文件都不动。media/peaks 直读 move 载荷（const 收窄对闭包成立，不留别名副本） */
   if (move) {
-    mediaPath = move.mediaPath;
-    peaksPath = move.peaksPath;
     const prefix = `${move.from}/${pid}/`;
-    const badMedia = (mediaPath && !mediaPath.startsWith(prefix)) || (peaksPath && !peaksPath.startsWith(prefix));
+    const badMedia =
+      (move.mediaPath && !move.mediaPath.startsWith(prefix)) ||
+      (move.peaksPath && !move.peaksPath.startsWith(prefix));
     const badRecording = db
       .select({ n: sql<number>`count(*)` })
       .from(recordings)
@@ -182,8 +180,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (move) {
         // media_path/peaks_path 换挂目标卷（前缀已在迁移前校验通过）；跟读录音
         // （<cid>/<matId>/rec/…）同目录布局，SQL 批量改前缀
-        if (mediaPath) patch.mediaPath = remapMediaRel(mediaPath, move.from, move.to, pid);
-        if (peaksPath) patch.peaksPath = remapMediaRel(peaksPath, move.from, move.to, pid);
+        if (move.mediaPath) patch.mediaPath = remapMediaRel(move.mediaPath, move.from, move.to, pid);
+        if (move.peaksPath) patch.peaksPath = remapMediaRel(move.peaksPath, move.from, move.to, pid);
         const oldPrefix = `${move.from}/${pid}`;
         tx.run(
           sql`UPDATE recordings SET file_path = ${`${move.to}/${pid}`} || substr(file_path, ${oldPrefix.length + 1})
