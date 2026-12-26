@@ -46,6 +46,13 @@ pid_matches() { # $1=PID  $2=扩展正则（如 'uvicorn|next|pnpm'）
   [[ -n "$cmd" && "$cmd" =~ $2 ]]
 }
 
+# ---- web 端口（start.sh / stop.sh / dev-https.sh 共用的单一来源）----
+# 只在这里定义：start.sh / stop.sh 用它探活与拦截端口占用，dev-https.sh 的上游 next start
+# 必须独占同一个端口——三处各写一份的话，改了一处其余两处会静默错配（探的是 A、起的是 B）
+readonly WEB_PORT=3000
+# engine 端口同理（start.sh / stop.sh 共用）；readonly：source 之后再被赋值会立即报错，而不是悄悄跑偏
+readonly ENGINE_PORT=8765
+
 # ---- 服务进程特征（start.sh / stop.sh 共用的单一来源；扩展正则，锚定防子串误命中）----
 # pnpm 分支两端锚定：命令词 (^|/| )pnpm（可带 .cjs/.js 后缀，覆盖 node 包装形态——
 # 终端直起 pnpm dev 时组长 cmdline 不含 @pinglc/web，靠的就是这一支）+ dev 须独立词
@@ -173,12 +180,21 @@ spawn_group() { # $1=pid文件 $2=日志文件 $3...=完整命令
 # public/ 不算构建输入：next start 原样直出该目录，且里面有 serwist 的构建产物 sw.js——
 # 把产物当输入，一旦它比 BUILD_ID 晚落盘就会永远判「陈旧」，每次启动都白跑一遍 next build
 web_build_stale() { # $1=仓库根；需要重做返回 0
-  local id="$1/apps/web/.next/BUILD_ID"
+  local id="$1/apps/web/.next/BUILD_ID" p hits
+  local -a inputs=()
   [[ -f "$id" ]] || return 0
-  # core 的 package.json 也是输入：它以 TS 源码被 transpile，main / exports 变了解析结果就变。
-  # 配置与环境文件按通配匹配（扩展名 / 文件名可能变）；某个输入路径不存在时 find 报错但照常输出其余命中
-  [[ -n "$(find "$1/apps/web/src" "$1/apps/web/package.json" "$1/apps/web/tsconfig.json" \
-    "$1"/apps/web/next.config.* "$1"/apps/web/postcss.config.* "$1"/apps/web/.env* \
-    "$1/packages/core/src" "$1/packages/core/package.json" "$1/package.json" "$1/pnpm-lock.yaml" \
-    -newer "$id" -print -quit 2>/dev/null)" ]]
+  # 固定输入缺失（被改名 / 删除）即判陈旧：少盯一个输入，比多构建一次危险。
+  # core 的 package.json 也是输入——它以 TS 源码被 transpile，main / exports 变了解析结果就变
+  for p in apps/web/src apps/web/package.json apps/web/tsconfig.json \
+    packages/core/src packages/core/package.json package.json pnpm-lock.yaml; do
+    [[ -e "$1/$p" ]] || return 0
+    inputs+=("$1/$p")
+  done
+  # 通配项（扩展名 / 文件名可能变）不存在就跳过：无命中时字面量路径不存在，自然被筛掉
+  for p in "$1"/apps/web/next.config.* "$1"/apps/web/postcss.config.* "$1"/apps/web/.env*; do
+    [[ -e "$p" ]] && inputs+=("$p")
+  done
+  # 不把 find 的失败当成「没命中」：find 自身出错时「没找到更新的文件」不能被当成「构建是新的」
+  hits="$(find "${inputs[@]}" -newer "$id" -print -quit 2>/dev/null)" || return 0
+  [[ -n "$hits" ]]
 }

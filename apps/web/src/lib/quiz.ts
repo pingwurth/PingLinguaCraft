@@ -113,6 +113,16 @@ export function quizTypeLabel(type: string): string {
   return (QUIZ_TYPE_LABEL as Record<string, string>)[type] ?? type;
 }
 
+/**
+ * 题面：三种题型各取自己的题面字段（测验题干渲染与演练场错题条目共用的单一出处，不嵌套三元）
+ * @param q 题目
+ */
+export function quizStem(q: QuizQuestion): string {
+  if (q.type === 'choice') return q.stem;
+  if (q.type === 'cloze') return q.sentence;
+  return q.question;
+}
+
 export type QuizAnswer = number | string | null;
 
 /**

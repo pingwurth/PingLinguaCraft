@@ -14,7 +14,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { errMsg } from '@/lib/format';
 import { isLoadFailure } from '@/lib/queries';
-import { quizTypeLabel, type QuizQuestion } from '@/lib/quiz';
+import { quizStem, quizTypeLabel } from '@/lib/quiz';
 import type { WrongDTO } from '@/features/practice/types';
 
 /** 材料行（演练入口用） */
@@ -29,17 +29,6 @@ interface PracticeMaterial {
 /** 全局错题形态：接口给的错题行 + 所属材料（题目直接持有接口给的对象，不做序列化往返） */
 interface GlobalWrong extends Pick<WrongDTO, 'type' | 'question' | 'userAnswer' | 'createdAt'> {
   materialId: number;
-}
-
-/**
- * 题面：三种题型各取自己的题面字段
- * @param q 题目（lib/quiz 的 zod 契约形态）
- * @returns 选择题题干 / 填空题挖空后的句子 / 问答题问题
- */
-function stemOf(q: QuizQuestion): string {
-  if (q.type === 'choice') return q.stem;
-  if (q.type === 'cloze') return q.sentence;
-  return q.question;
 }
 
 /**
@@ -214,7 +203,7 @@ export default function PracticePage() {
     return (
       /* 错题条目卡 */
       (recentWrong.data ?? []).map((w, i) => {
-        const q = stemOf(w.question);
+        const q = quizStem(w.question);
         return (
           <Link
             key={i}

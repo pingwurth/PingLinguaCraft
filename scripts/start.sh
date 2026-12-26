@@ -15,7 +15,8 @@
 #      可连带清理 pnpm/uv 派生的子进程，不留孤儿；健康检查失败同样回收已拉起的进程组
 #   3) 启动后轮询健康检查（engine 探 /health，web 探 3000 端口响应），
 #      就绪才报成功，避免「起了但没起来」的假象
-#   4) 端口探测/PID 校验等共享逻辑收敛在 scripts/lib.sh（与 stop.sh 单一事实源）
+#   4) 端口探测/PID 校验等共享逻辑收敛在 scripts/lib.sh（与 stop.sh 单一事实源）；web 端口
+#      只在 lib.sh 的 WEB_PORT 定义（stop.sh / dev-https.sh 的上游端口共用）
 #   5) 「已在运行」带 PID 复用防护（lib.sh 的 service_pid）：机器重启后残留的 PID 文件
 #      指向被系统复用的无关进程时，不再误报跳过——告警、丢弃 PID 文件、照常启动
 #   6) dev 与 prod 共用 apps/web/.next 且互斥：next dev 启动会清掉生产构建，
@@ -28,14 +29,14 @@
 #   ./scripts/start.sh web prod   # 仅以生产模式启动 Web（不碰引擎）
 #   ./scripts/start.sh prod       # engine + Web 生产模式（页面跳转瞬时完成）
 #   SKIP_WAIT=1 ./scripts/start.sh   # 后台拉起即返回，不等待健康检查（dev 也不预热）
+#   SKIP_WARMUP=1 ./scripts/start.sh   # dev 模式等就绪但不预热（给不想付预热时间的脚本 / CI 用）
 # 手机联调（HTTPS / PWA / 录音）请改用 ./scripts/dev-https.sh
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 RUN_DIR="$HOME/.pinglc/run"          # 运行时 PID 与日志目录
-ENGINE_PORT=8765
-WEB_PORT=3000
+                                     # 端口（WEB_PORT / ENGINE_PORT）取 lib.sh
 mkdir -p "$RUN_DIR"
 
 # ---- 状态输出（带色，便于在长日志里一眼定位）----
@@ -158,8 +159,10 @@ start_web() {
       pnpm --dir "$ROOT" --filter @pinglc/web exec next start -p "$WEB_PORT" || return 1
   else
     info "启动 Web 应用（next dev :$WEB_PORT）..."
+    # 端口经 PORT 环境变量传给 next dev（它的默认端口取自该变量）：否则 dev 实际监听的是
+    # Next 的默认端口，WEB_PORT 一旦不是 3000 就会「探 A 端口、起 B 端口」
     spawn_group "$RUN_DIR/web.pid" "$RUN_DIR/web.log" \
-      pnpm --dir "$ROOT" --filter @pinglc/web dev || return 1
+      env "PORT=$WEB_PORT" pnpm --dir "$ROOT" --filter @pinglc/web dev || return 1
   fi
   echo "$mode" > "$RUN_DIR/web.mode"
   if [[ "${SKIP_WAIT:-0}" == "1" ]]; then
@@ -172,8 +175,9 @@ start_web() {
     cleanup_failed_spawn web
     return 1
   fi
-  # wait_http 只证明「有人应答」：spawn 之后端口若被抢占，应答的可能是占用者——以自身进程存活为准
-  if [[ -z "$(alive_pid "$RUN_DIR/web.pid")" ]]; then
+  # wait_http 只证明「有人应答」：spawn 之后端口若被抢占，应答的可能是占用者——以自身进程存活为准。
+  # 判定走 service_pid（带命令行校验）：PID 被系统复用给无关进程时，只做 kill -0 会把它当成 web 还活着
+  if [[ -z "$(service_pid "$RUN_DIR/web.pid" "$WEB_PATTERN" web)" ]]; then
     fail "web 进程已退出，就绪探测应答的可能是占用端口的其他进程，最近日志："
     tail -n 20 "$RUN_DIR/web.log" >&2 || true
     return 1
@@ -181,13 +185,18 @@ start_web() {
   ok "web 已就绪（$mode）: http://localhost:$WEB_PORT"
   # dev 路由预热：Next dev 的每个路由（页面与 API）都是首访才编译（单条 1~4 秒，表现为
   # 「点了不动」「装载中数秒」）。就绪后把全部路由请求一遍，编译在用户点击前做完；
-  # 预热失败不影响服务可用性，只是没预热到的路由首访慢一次
+  # 预热失败不影响服务可用性，只是没预热到的路由首访慢一次。
+  # SKIP_WARMUP=1 只免预热、仍等就绪——不想付预热时间的脚本 / CI 不必连带放弃健康检查
   if [[ "$mode" == "dev" ]]; then
-    info "预热路由（编译全部页面与路由处理器）..."
-    if node "$ROOT/apps/web/scripts/dev-warmup.mjs" --base "http://localhost:$WEB_PORT"; then
-      ok "路由预热完成"
+    if [[ "${SKIP_WARMUP:-0}" == "1" ]]; then
+      info "已按 SKIP_WARMUP=1 跳过路由预热（未预热的路由首次访问会慢一次）"
     else
-      alert "部分路由未预热成功——这些路由首次访问仍会慢一次（不影响功能）"
+      info "预热路由（编译全部页面与路由处理器）..."
+      if node "$ROOT/apps/web/scripts/dev-warmup.mjs" --base "http://localhost:$WEB_PORT"; then
+        ok "路由预热完成"
+      else
+        alert "部分路由未预热成功——这些路由首次访问仍会慢一次（不影响功能）"
+      fi
     fi
   fi
 }

@@ -24,11 +24,17 @@ set -euo pipefail
 
 # 端口与路径
 PORT="${1:-3443}"
-UPSTREAM_PORT=3000                     # 上游 next start 的端口（dev-https 需要它独占）
-UPSTREAM="http://127.0.0.1:$UPSTREAM_PORT"
-# 代理端口与上游端口相同时，TLS 反代要到构建、拉起上游之后才绑定失败——入口处直接拦下
-if [[ "$PORT" == "$UPSTREAM_PORT" ]]; then
-  echo "代理端口与上游端口不能相同（均为 $PORT）。用法：$0 [代理端口]，默认 3443" >&2
+# 代理端口必须是 1~65535 的整数，先校验再归一（去前导 0）：非数字（如 3443x）会让后面的端口探测
+# 悄悄落空、按「空闲」放行，问题拖到构建与上游都跑完之后才由 https-proxy.mjs 报出来。
+# 按 10 进制解析——bash 的 (( )) 把前导 0 当八进制
+if ! [[ "$PORT" =~ ^[0-9]{1,5}$ ]] || (( 10#$PORT < 1 || 10#$PORT > 65535 )); then
+  echo "代理端口不合法：'$PORT'（须为 1~65535 的整数）。用法：$0 [代理端口]，默认 3443" >&2
+  exit 1
+fi
+PORT=$((10#$PORT))
+# 特权端口（<1024）非 root 绑不了：放过去要到构建与上游都跑完之后才由 https-proxy.mjs 报 EACCES
+if (( PORT < 1024 )) && (( EUID != 0 )); then
+  echo "代理端口 $PORT 是特权端口（<1024），非 root 无法监听。请换一个端口：$0 <代理端口>（默认 3443）" >&2
   exit 1
 fi
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -36,6 +42,31 @@ CERT_DIR="$ROOT/certs"
 RUN_DIR="$HOME/.pinglc/run"
 source "$ROOT/scripts/lib.sh"
 mkdir -p "$RUN_DIR"
+UPSTREAM_PORT="$WEB_PORT"             # 上游 next start 的端口：取 lib.sh 的 WEB_PORT（须与 start.sh / stop.sh 同源）
+# 上游组长的命令行特征（pnpm exec next start …）：lib.sh 的 WEB_PATTERN 只认 dev / @pinglc/web 形态，
+# 匹配不到本脚本的上游——存活判定要带命令行校验，得有专属判据
+UPSTREAM_PATTERN='(^|/| )pnpm(\.cjs|\.js)?( |$)(.* )?next start( |$)'
+UPSTREAM="http://127.0.0.1:$UPSTREAM_PORT"
+
+# 代理端口必须空闲：被占时 TLS 反代要到构建、拉起上游之后才因 EADDRINUSE 暴露，白等一轮构建。
+# 与上游端口同样探两次：入口先拦（排在 mkcert 与构建之前），反代真正监听前再探一次。
+# 边界：port_pid 只看得到本用户的监听者——别的用户（含 root）占着端口时这里放行，EADDRINUSE 仍会
+# 推迟到反代监听时才由 https-proxy.mjs 报出
+require_proxy_port_free() {
+  local holder
+  holder="$(port_pid "$PORT")"
+  if [[ -n "$holder" ]]; then
+    echo "代理端口 $PORT 已被 $(pid_desc "$holder") 占用，请换一个端口：$0 <代理端口>（默认 3443）" >&2
+    exit 1
+  fi
+}
+
+# 入口处的两道参数 / 端口检查——都排在 mkcert 与构建之前，尽早失败、不做无谓的副作用
+if [[ "$PORT" == "$UPSTREAM_PORT" ]]; then
+  echo "代理端口与上游端口不能相同（均为 $PORT）。用法：$0 <代理端口>，默认 3443" >&2
+  exit 1
+fi
+require_proxy_port_free
 
 # 上游端口必须空闲。已被占用时 next start 会立刻 EADDRINUSE 退出，
 # 而 wait_http 会把占用者误当上游「就绪」，手机流量被静默转发到别人的进程上。
@@ -104,7 +135,10 @@ echo "启动上游 next start（127.0.0.1:$UPSTREAM_PORT）..."
 UPSTREAM_PID_FILE="$RUN_DIR/dev-https-upstream.pid"
 cleanup() {
   local pid
-  pid="$(alive_pid "$UPSTREAM_PID_FILE")"
+  # 回收前校验命令行，判据与下方就绪后的存活校验同源：PID 被系统复用给无关进程时，只做 kill -0 的
+  # alive_pid 会把它当成上游，整组误杀。keep=1：不删 PID 文件——上游若还活着却因特征不匹配被放过，
+  # 这个文件是事后找到它的唯一线索
+  pid="$(service_pid "$UPSTREAM_PID_FILE" "$UPSTREAM_PATTERN" upstream 1)"
   if [[ -n "$pid" ]]; then
     kill_group "$pid" || true
     rm -f "$UPSTREAM_PID_FILE"
@@ -121,7 +155,18 @@ if ! wait_http "$UPSTREAM" 60; then
   tail -n 20 "$RUN_DIR/dev-https-upstream.log" >&2 || true
   exit 1
 fi
+# wait_http 只证明「有人应答」：spawn 之后端口若被抢占，应答的可能是占用者而上游已退出——以自身进程
+# 存活为准。判定走 service_pid（带命令行校验，lib.sh 头部的统一口径），与 EXIT trap 的回收同一判据：
+# PID 被系统复用给无关进程时，只做 kill -0 的 alive_pid 会把它当成上游还活着。判不上时丢弃 PID 文件，
+# trap 据此不再去杀那个进程组
+if [[ -z "$(service_pid "$UPSTREAM_PID_FILE" "$UPSTREAM_PATTERN" upstream)" ]]; then
+  echo "上游进程不在了，就绪探测应答的可能是占用 $UPSTREAM_PORT 的其他进程，最近日志：" >&2
+  tail -n 20 "$RUN_DIR/dev-https-upstream.log" >&2 || true
+  exit 1
+fi
 
+# 构建与上游就绪等待期间（可达分钟级）代理端口可能被占：反代真正监听前再探一次
+require_proxy_port_free
 echo ""
 echo "手机访问: https://${LAN_IP}:${PORT}  （首次需安装 mkcert 根证书，见脚本头部说明）"
 echo "按 Ctrl+C 停止（next start 与代理一并退出）"

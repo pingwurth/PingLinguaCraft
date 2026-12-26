@@ -19,8 +19,6 @@
 set -euo pipefail
 
 RUN_DIR="$HOME/.pinglc/run"
-ENGINE_PORT=8765
-WEB_PORT=3000
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
 # ---- 状态输出 ----

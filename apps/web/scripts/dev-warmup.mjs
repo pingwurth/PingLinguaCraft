@@ -12,16 +12,20 @@
  *   只导出写方法的路由返回 405，同样会触发编译
  * - GET 自带业务副作用的处理器不预热（SIDE_EFFECT_ROUTES）：留给用户真正用到时再编译
  *
- * 结果口径：2xx / 400 / 404 / 405 算预热成功；其余状态码或没拿到响应算失败（逐条打印，退出码 1）
- * ——真 500 不能被「预期结果」掩盖。
+ * 结果口径：2xx / 400 / 404 / 405 算预热成功；引擎等上游不可达的 502 也算（处理器已经执行，
+ * 即已编译，只是依赖的服务没起——单独计数提示，不算失败）；其余状态码或没拿到响应算失败
+ * （逐条打印，退出码 1）——真 500 不能被「预期结果」掩盖。整轮全是 502 同样算失败：
+ * 那说明在端口上答话的根本不是 dev 服务。
  *
  * 用法：node apps/web/scripts/dev-warmup.mjs [--base <url>] [--list]
  *   --base  被预热的服务地址（默认 http://localhost:3000）
  *   --list  只打印预热清单，不发请求
- * 退出码：0 = 清单内路由全部预热成功；1 = 有路由失败或超出总时限（服务本身仍可用，这些路由首访慢一次）
+ * 退出码：0 = 清单内路由全部预热成功
+ *         1 = 有路由失败、超出总时限、整轮全是 502，或没有可预热的路由（空跑不能算成功）
+ *         2 = 参数误用
  */
 
-import { readdirSync } from 'node:fs';
+import { readdirSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /** App Router 约定的页面 / 路由处理器文件名 */
@@ -37,14 +41,28 @@ const PLACEHOLDER = '0';
  * 不预热的处理器：它们的 GET 是「惰性自愈」的触发点，会写库并可能重新拉起引擎任务——
  * /api/jobs* 调 recoverStaleJobs（把中断的 STT/TTS 等管线续跑），/api/favorites 与
  * /api/word-books/[id] 调 healStale*（悬空 pending 落 failed，同样可能触发续跑）。
- * 原设计是「有人轮询任务时才恢复」；预热若打这里，等于每次启动 dev 都在无人操作时恢复重任务
+ * 原设计是「有人轮询任务时才恢复」；预热若打这里，等于每次启动 dev 都在无人操作时恢复重任务。
+ * 动态段随 PLACEHOLDER 派生：占位值一改这里跟着变，否则清单静默失配，预热又会打回这些处理器
  */
-const SIDE_EFFECT_ROUTES = new Set(['/api/jobs', '/api/jobs/0', '/api/favorites', '/api/word-books/0']);
+const SIDE_EFFECT_ROUTES = new Set([
+  '/api/jobs',
+  `/api/jobs/${PLACEHOLDER}`,
+  '/api/favorites',
+  `/api/word-books/${PLACEHOLDER}`,
+]);
 
 /** 预热时预期会被拒绝的状态码：占位参数（400/404）与仅写方法路由（405）——编译照常发生，无副作用 */
 const isExpectedReject = (status) => status === 400 || status === 404 || status === 405;
-/** 视为预热成功：2xx 或预期拒绝（决定退出码，进而决定 start.sh 是否打印预热失败告警） */
-export const isWarmOk = (status) => status !== null && ((status >= 200 && status < 300) || isExpectedReject(status));
+/**
+ * 引擎不可达（处理器已经执行，说明编译完成，只是引擎没起）：只起 web 不起引擎时
+ * /api/engine/tts-voices 回 502（引擎代理的统一错误出口 engineErrorResponse 固定用 502）。
+ * 不算预热失败，单独计数提示。只认 502——仓库里没有路由回 503，放宽的话，端口上答话的
+ * 若不是本项目服务（残留进程 / 别的反代对一切回 503），预热会把真失败报成「全部成功」
+ */
+const isUpstreamDown = (status) => status === 502;
+/** 视为预热成功：2xx、预期拒绝或上游不可达（决定退出码，进而决定 start.sh 是否打印预热失败告警） */
+export const isWarmOk = (status) =>
+  status !== null && ((status >= 200 && status < 300) || isExpectedReject(status) || isUpstreamDown(status));
 
 /** 脚本所在目录 → apps/web/src/app（不依赖调用方 cwd：start.sh 在任意目录调用） */
 const APP_DIR = fileURLToPath(new URL('../src/app', import.meta.url));
@@ -151,8 +169,25 @@ export async function warm(baseUrl, routes, deadlineMs, concurrency) {
 }
 
 /**
+ * 汇总预热结果，决定哪些算失败（进而决定退出码）
+ * @param {WarmResult[]} results warm() 的返回值
+ * @returns {{ failed: WarmResult[], expected: number, upstreamDown: WarmResult[] }}
+ *   failed 算失败的路由；expected 占位参数 / 仅写方法的预期响应条数；upstreamDown 上游不可达（502）的路由
+ */
+export function summarize(results) {
+  // 「全部 502」不算上游不可达而算失败：只起 web 不起引擎时只有个别引擎代理路由回 502；
+  // 条条都 502 说明在端口上答话的根本不是 dev 服务（如指向了上游已挂的反代）——报成成功就是把真失败掩盖掉
+  const allUpstreamDown = results.length > 0 && results.every((r) => isUpstreamDown(r.status));
+  return {
+    failed: results.filter((r) => allUpstreamDown || !isWarmOk(r.status)),
+    expected: results.filter((r) => isExpectedReject(r.status)).length,
+    upstreamDown: allUpstreamDown ? [] : results.filter((r) => isUpstreamDown(r.status)),
+  };
+}
+
+/**
  * 命令行入口：解析参数 → 列路由 → 预热 → 打印摘要
- * @returns {Promise<number>} 退出码（0 清单内全部成功 / 1 有失败 / 2 参数误用）
+ * @returns {Promise<number>} 退出码（0 清单内全部成功 / 1 有失败、超时或未发现任何路由 / 2 参数误用）
  */
 async function main() {
   const args = process.argv.slice(2);
@@ -180,6 +215,15 @@ async function main() {
   const warmHandlers = splitBySideEffect(toRoutes(files.filter((f) => basename(f) === HANDLER_FILE)));
   const targets = [...warmPages.targets, ...warmHandlers.targets];
   const skipped = [...warmPages.skipped, ...warmHandlers.skipped];
+  // 一条都没有不能报成功（排障用的 --list 同样报错）。成因有两种，分开报，免得排障方向被带偏
+  if (targets.length === 0) {
+    console.error(
+      skipped.length > 0
+        ? `路由全部在不预热清单里（${skipped.join(' ')}），没有可预热的路由——请核对 SIDE_EFFECT_ROUTES`
+        : `未发现任何可预热的路由（app 目录：${APP_DIR}）——请核对 page.tsx / route.ts 约定`
+    );
+    return 1;
+  }
   if (listOnly) {
     for (const route of targets) console.log(route);
     return 0;
@@ -187,21 +231,43 @@ async function main() {
 
   const started = Date.now();
   const results = await warm(baseUrl.replace(/\/$/, ''), targets, DEADLINE_MS, CONCURRENCY);
-  const failed = results.filter((r) => !isWarmOk(r.status));
-  const expected = results.filter((r) => isExpectedReject(r.status)).length;
+  const { failed, expected, upstreamDown } = summarize(results);
+  // 502 只在「整轮全是 502」时才会进失败名单（见 summarize）
+  if (failed.some((r) => isUpstreamDown(r.status))) {
+    console.error('全部路由都回 502：在端口上答话的可能不是 dev 服务（如上游已挂的反代），按失败处理');
+  }
   for (const r of failed) console.error(`  ✗ ${r.route} — ${r.status === null ? r.error : `HTTP ${r.status}`}`);
   console.log(
     `预热 ${results.length} 条路由（页面 ${warmPages.targets.length} / 路由处理器 ${warmHandlers.targets.length}）：` +
       `${results.length - failed.length}/${results.length} 成功，耗时 ${((Date.now() - started) / 1000).toFixed(1)}s` +
       (expected > 0 ? `；其中占位参数 / 仅写方法路由的预期响应 ${expected} 条` : '') +
+      (upstreamDown.length > 0
+        ? `；引擎等上游不可达 ${upstreamDown.length} 条（${upstreamDown.map((r) => r.route).join(' ')}；已编译，依赖的服务没起）`
+        : '') +
       (skipped.length > 0 ? `；不预热 ${skipped.length} 条（GET 带业务副作用：${skipped.join(' ')}）` : '')
   );
   return failed.length === 0 ? 0 : 1;
 }
 
+/**
+ * 是否以脚本方式直接运行（被测试 import 时为 false）
+ * @returns {boolean}
+ */
+const isDirectRun = () => {
+  // 按真实路径比较：仓库经符号链接访问时，argv[1] 与 import.meta.url 的路径形式可能不同，
+  // 直接比会永远不等——main() 被静默跳过，进程却以 0 退出
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    // 取不到真实路径时退回字面路径比较（多数调用形式下两者本就相等）：按「否」处理会让 main() 不跑
+    // 而进程仍以 0 退出；确实是被 import（没有入口脚本）时才返回 false
+    return process.argv[1] === fileURLToPath(import.meta.url);
+  }
+};
+
 // 直接以脚本方式运行才执行 main；被测试 import 时不产生副作用。
 // 用 exitCode 而非 exit()：后者会立即强退，stdout 接管道/文件时尚未刷出的摘要会整行丢失
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isDirectRun()) {
   main().then(
     (code) => {
       process.exitCode = code;

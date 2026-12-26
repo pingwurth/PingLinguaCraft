@@ -7,8 +7,11 @@
  */
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
-import { isWarmOk, splitBySideEffect, toRoutes, warm } from './dev-warmup.mjs';
+import { fileURLToPath } from 'node:url';
+import { isWarmOk, listRouteFiles, splitBySideEffect, summarize, toRoutes, warm } from './dev-warmup.mjs';
 
 test('根页面映射为 /', () => {
   assert.deepEqual(toRoutes(['page.tsx']), ['/']);
@@ -37,9 +40,42 @@ test('非页面 / 路由处理器文件不产生条目', () => {
   assert.deepEqual(toRoutes(['layout.tsx', 'library/loading.tsx', 'api/x/handler.ts', 'page.tsx.bak']), []);
 });
 
-test('isWarmOk：2xx 与 400/404/405 算成功，5xx / 3xx / 1xx / 无响应都算失败', () => {
-  for (const ok of [200, 204, 400, 404, 405]) assert.equal(isWarmOk(ok), true, `${ok} 应为成功`);
-  for (const bad of [100, 302, 401, 500, 502, 503, null]) assert.equal(isWarmOk(bad), false, `${bad} 应为失败`);
+test('isWarmOk：2xx / 400/404/405 / 引擎不可达的 502 算成功，其余 5xx（含 503）/ 3xx / 1xx / 无响应算失败', () => {
+  for (const ok of [200, 204, 400, 404, 405, 502]) assert.equal(isWarmOk(ok), true, `${ok} 应为成功`);
+  for (const bad of [100, 302, 401, 500, 503, 504, null]) assert.equal(isWarmOk(bad), false, `${bad} 应为失败`);
+});
+
+test('summarize：个别 502 算上游不可达不算失败，整轮全是 502 则条条算失败（答话的不是 dev 服务）', () => {
+  const r = (route, status) => ({ route, status });
+  const mixed = summarize([r('/a', 200), r('/api/engine/x', 502), r('/api/jobs-post-only', 405), r('/b', 500)]);
+  assert.deepEqual(mixed.failed, [r('/b', 500)]);
+  assert.equal(mixed.expected, 1);
+  assert.deepEqual(mixed.upstreamDown, [r('/api/engine/x', 502)]);
+
+  const all502 = summarize([r('/a', 502), r('/b', 502)]);
+  assert.deepEqual(all502.failed, [r('/a', 502), r('/b', 502)]);
+  assert.deepEqual(all502.upstreamDown, []);
+});
+
+test('硬约束守门：源码里调用任务恢复 / 悬空自愈的处理器，必须全部落在不预热清单里', () => {
+  // 扫真实源码而不是手抄夹具：新增一个调 recoverStaleJobs / healStale* 的处理器而忘了登记时，
+  // 这里必须变红——否则预热会在每次启动 dev 时静默打回这些自愈入口
+  const appDir = fileURLToPath(new URL('../src/app', import.meta.url));
+  // 按族分别收集（根级 route.ts 也算）：某一族被改名 / 移位时另一族仍会命中，分族断言才能暴露这种漏检
+  const handlersCalling = (callee) =>
+    toRoutes(
+      listRouteFiles(appDir).filter(
+        (file) => /(^|\/)route\.ts$/.test(file) && new RegExp(`\\b${callee}\\w*\\(`).test(readFileSync(join(appDir, file), 'utf8'))
+      )
+    );
+  const recoverRoutes = handlersCalling('recoverStaleJobs');
+  const healRoutes = handlersCalling('healStale');
+  assert.ok(recoverRoutes.length > 0, '源码里应能找到调用 recoverStaleJobs 的处理器（找不到说明探测器失效了）');
+  assert.ok(healRoutes.length > 0, '源码里应能找到调用 healStale* 的处理器（找不到说明探测器失效了）');
+  const sideEffectRoutes = [...recoverRoutes, ...healRoutes];
+  const { targets, skipped } = splitBySideEffect(sideEffectRoutes);
+  assert.deepEqual(targets, [], '这些处理器不能进预热清单');
+  assert.deepEqual([...skipped].sort(), [...sideEffectRoutes].sort());
 });
 
 test('splitBySideEffect：任务恢复 / 悬空自愈的触发点不进预热清单，组内保持顺序', () => {

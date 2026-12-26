@@ -14,7 +14,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { api, type JobDTO } from '@/lib/api';
 import { errMsg } from '@/lib/format';
 import { isLoadFailure } from '@/lib/queries';
-import { quizTypeLabel, type Quiz } from '@/lib/quiz';
+import { quizStem, quizTypeLabel, type Quiz } from '@/lib/quiz';
 import { INPUT_CLS, PRIMARY_BTN_SM, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 import type { WrongDTO } from './types';
 
@@ -209,7 +209,7 @@ export function QuizTab({ materialId, active }: { materialId: number; active: bo
           <div key={w.id} className="rounded-sm bg-surface-container-low p-3 text-body-sm">
             <p className="font-medium">
               <span className="mr-1 text-outline">[{quizTypeLabel(w.type)}]</span>
-              {w.question.type === 'choice' ? w.question.stem : w.question.type === 'cloze' ? w.question.sentence : w.question.question}
+              {quizStem(w.question)}
             </p>
             {w.userAnswer && w.userAnswer !== 'self-ok' && (
               <p className="mt-1 text-destructive">你的作答：{w.userAnswer}</p>
@@ -358,7 +358,7 @@ export function QuizTab({ materialId, active }: { materialId: number; active: bo
           <article key={qi} className="rounded-[8px] bg-surface-container-lowest p-4 shadow-sm">
             <p className="mb-3 font-serif text-base leading-relaxed text-on-surface">
               <span className="mr-2 text-outline">Q{qi + 1}</span>
-              {q.type === 'choice' ? q.stem : q.type === 'cloze' ? q.sentence : q.question}
+              {quizStem(q)}
             </p>
 
             {/* 选择题 */}
