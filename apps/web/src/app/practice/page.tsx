@@ -15,6 +15,7 @@ import { api } from '@/lib/api';
 import { errMsg } from '@/lib/format';
 import { isLoadFailure } from '@/lib/queries';
 import { quizTypeLabel } from '@/lib/quiz';
+import type { WrongDTO } from '@/features/practice/QuizTab';
 
 /** 材料行（演练入口用） */
 interface PracticeMaterial {
@@ -30,14 +31,6 @@ interface GlobalWrong {
   materialId: number;
   type: string;
   questionJson: string;
-  userAnswer: string | null;
-  createdAt: string;
-}
-
-/** 错题接口（GET /api/materials/[id]/quiz/attempt）返回的单条记录 */
-interface WrongRecord {
-  type: string;
-  question: unknown;
   userAnswer: string | null;
   createdAt: string;
 }
@@ -113,7 +106,7 @@ export default function PracticePage() {
       const mats = (recent.data ?? []).slice(0, 8);
       // 各材料并行拉取错题（同上：串行 8 次是线性放大装载时间）；保序拼接
       const wrongs = await Promise.all(
-        mats.map((m) => api<{ wrong: WrongRecord[] }>(`/api/materials/${m.id}/quiz/attempt`))
+        mats.map((m) => api<{ wrong: WrongDTO[] }>(`/api/materials/${m.id}/quiz/attempt`))
       );
       return mats
         .flatMap((m, i) =>

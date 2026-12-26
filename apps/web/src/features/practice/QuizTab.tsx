@@ -46,8 +46,8 @@ interface GradeResult {
   attemptId: number;
 }
 
-/** 错题形态 */
-interface WrongDTO {
+/** 错题形态（演练场页的全局错题回顾共用这份接口口径） */
+export interface WrongDTO {
   id: number;
   type: string;
   question: QQuizData['questions'][number];

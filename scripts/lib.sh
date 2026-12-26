@@ -9,6 +9,7 @@
 #
 # 用法：source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # start.sh / stop.sh 的「是否在运行」判定一律走 service_pid（带 PID 复用防护），不要直接用 alive_pid
+# 「生产构建是否需要重做」一律走 web_build_stale（start.sh prod / dev-https.sh 共用），不要内联判 BUILD_ID
 
 # ---- 探测占用某端口的进程 PID（无占用输出空串）----
 # 主径 ss（Linux iproute2，仅能看到本用户监听的 pid=）；缺失或无结果时回退 lsof
@@ -164,4 +165,16 @@ spawn_group() { # $1=pid文件 $2=日志文件 $3...=完整命令
   echo "[lib] 启动后 3s 内未见 PID 文件生成（$pidfile），最近日志：" >&2
   tail -n 10 "$logfile" >&2 || true
   return 1
+}
+
+# ---- 生产构建是否需要重做：产物缺失，或比构建输入（web 源码/静态资源/配置、被 transpile 的 core 源码、锁文件）旧 ----
+# 判据是 .next/BUILD_ID 而不是目录存在：next dev 启动会清掉生产构建，被打断的 next build
+# 也会留下没有 BUILD_ID 的 .next——所以 dev 用过之后回到生产模式会自动重建
+web_build_stale() { # $1=仓库根；需要重做返回 0
+  local id="$1/apps/web/.next/BUILD_ID"
+  [[ -f "$id" ]] || return 0
+  # 配置文件按通配匹配（扩展名可能变）；某个输入路径不存在时 find 报错但照常输出其余命中
+  [[ -n "$(find "$1/apps/web/src" "$1/apps/web/public" "$1/apps/web/package.json" "$1/apps/web/tsconfig.json" \
+    "$1"/apps/web/next.config.* "$1"/apps/web/postcss.config.* "$1/packages/core/src" "$1/pnpm-lock.yaml" \
+    -newer "$id" -print -quit 2>/dev/null)" ]]
 }

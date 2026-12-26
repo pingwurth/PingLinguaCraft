@@ -19,7 +19,7 @@
 #   5) 「已在运行」带 PID 复用防护（lib.sh 的 service_pid）：机器重启后残留的 PID 文件
 #      指向被系统复用的无关进程时，不再误报跳过——告警、丢弃 PID 文件、照常启动
 #   6) dev 与 prod 共用 apps/web/.next 且互斥：next dev 启动会清掉生产构建，
-#      所以 prod 启动前按「构建是否比源码新」决定要不要重建
+#      所以 prod 启动前按「构建是否比源码新」（lib.sh 的 web_build_stale）决定要不要重建
 #
 # 用法：
 #   ./scripts/start.sh            # 启动全部（engine + web dev）
@@ -95,23 +95,20 @@ start_engine() {
   return 1
 }
 
-# ---- 生产构建是否需要重做：产物缺失，或比构建输入（web 源码/静态资源/配置、被 transpile 的 core 源码、锁文件）旧 ----
-# next dev 启动会清掉 .next 里的生产构建（BUILD_ID 消失），所以 dev 用过之后回到 prod 会自动重建
-web_build_stale() {
-  local id="$ROOT/apps/web/.next/BUILD_ID"
-  [[ -f "$id" ]] || return 0
-  # 配置文件按通配匹配（next.config 的扩展名可能变）；某个输入路径不存在时 find 报错但照常输出其余命中
-  [[ -n "$(find "$ROOT/apps/web/src" "$ROOT/apps/web/public" "$ROOT"/apps/web/next.config.* \
-    "$ROOT/packages/core/src" "$ROOT/pnpm-lock.yaml" -newer "$id" -print -quit 2>/dev/null)" ]]
-}
-
 # ---- 启动 Web 应用 ----
 # $1=运行模式：dev（默认）| prod；两种模式互斥占用同一端口与 .next
 start_web() {
-  local mode="${1:-dev}" pid
+  local mode="${1:-dev}" pid running
   pid="$(service_pid "$RUN_DIR/web.pid" "$WEB_PATTERN" web)"
   if [[ -n "$pid" ]]; then
-    warn "web 已在运行（PID $pid，$(cat "$RUN_DIR/web.mode" 2>/dev/null || echo 未知) 模式），日志 $RUN_DIR/web.log；换模式请先 ./scripts/stop.sh web"
+    running="$(cat "$RUN_DIR/web.mode" 2>/dev/null || true)"
+    # 换模式不是幂等操作：退出码必须是失败，否则按退出码判断的调用方（脚本 / 验收）
+    # 会以为已经以请求的模式启动。旧版脚本起的服务没有 web.mode，按未知放行（保持幂等）
+    if [[ -n "$running" && "$running" != "$mode" ]]; then
+      fail "web 正以 $running 模式运行（PID $pid），无法再以 $mode 模式启动——请先 ./scripts/stop.sh web"
+      return 1
+    fi
+    warn "web 已在运行（PID $pid，${running:-未知} 模式），日志 $RUN_DIR/web.log"
     return 0
   fi
   local holder
@@ -132,7 +129,8 @@ start_web() {
     return 1
   fi
   if [[ "$mode" == "prod" ]]; then
-    if web_build_stale; then
+    # 判据在 lib.sh 的 web_build_stale（与 dev-https.sh 同源）：dev 启动会清掉生产构建，所以用完 dev 回到 prod 自动重建
+    if web_build_stale "$ROOT"; then
       info "生产构建缺失或比源码旧，重新构建（next build，约 20~60 秒）..."
       pnpm --dir "$ROOT" --filter @pinglc/web build || return 1
     fi

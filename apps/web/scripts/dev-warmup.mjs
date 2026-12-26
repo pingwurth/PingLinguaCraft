@@ -8,29 +8,33 @@
  * disposeInactiveEntries），预热守不住。
  *
  * 做法：只发 GET；动态段用占位 0——编译按路由模式而非具体 id，处理器随即以 400/404 拒绝，
- * 无副作用；只导出写方法的路由返回 405，同样会触发编译。任何响应都算「已编译」，失败只统计不中断。
+ * 无副作用；只导出写方法的路由返回 405，同样会触发编译。因此 2xx / 400 / 404 / 405 都算预热
+ * 成功；其余状态码或没拿到响应算失败（逐条打印，退出码 1）——真 500 不能被「预期结果」掩盖。
  *
  * 用法：node apps/web/scripts/dev-warmup.mjs [--base <url>] [--list]
  *   --base  被预热的服务地址（默认 http://localhost:3000）
  *   --list  只打印路由清单，不发请求
- * 退出码：0 = 全部路由有响应；1 = 超时或有路由未响应（服务本身仍可用，未预热到的路由首访慢一次）
+ * 退出码：0 = 全部路由预热成功；1 = 有路由失败或超出总时限（服务本身仍可用，这些路由首访慢一次）
  */
 
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-/** 页面 / 路由处理器文件：捕获组 1 为所在目录（根页面时不参与匹配） */
-const ROUTE_FILE = /^(?:(.*)\/)?(?:page\.tsx|route\.ts)$/;
+/** App Router 约定的页面 / 路由处理器文件名 */
+const PAGE_FILE = 'page.tsx';
+const HANDLER_FILE = 'route.ts';
 /** 路由组目录 (group)：只用于组织文件，不进入 URL */
 const ROUTE_GROUP = /^\(.*\)$/;
 /** 动态段 [id] / [...slug] / [[...slug]]（最外层 ] 可选；replaceAll 要求全局标志） */
 const DYNAMIC_SEGMENT = /\[[^\]]*\]\]?/g;
 /** 占位值：只为触发编译，处理器会以参数非法拒绝 */
 const PLACEHOLDER = '0';
+/** 视为预热成功的状态码：2xx 之外是占位参数（400/404）与仅写方法路由（405）的预期响应 */
+const isWarmOk = (status) => status !== null && (status < 300 || status === 400 || status === 404 || status === 405);
 
 /** 脚本所在目录 → apps/web/src/app（不依赖调用方 cwd：start.sh 在任意目录调用） */
 const APP_DIR = fileURLToPath(new URL('../src/app', import.meta.url));
-/** 总时限：Turbopack 全量预热实测约 40 秒，留足余量且保证 start.sh 不会无限等待 */
+/** 总时限：Turbopack 全量预热实测 15~40 秒，留足余量且保证 start.sh 不会无限等待 */
 const DEADLINE_MS = 240_000;
 /** 并发数：Turbopack 的编译可并行，串行会把预热时长线性放大 */
 const CONCURRENCY = 6;
@@ -44,15 +48,29 @@ const CONCURRENCY = 6;
  */
 
 /**
+ * 取路径的文件名部分
+ * @param {string} file POSIX 路径
+ * @returns {string}
+ */
+const basename = (file) => file.slice(file.lastIndexOf('/') + 1);
+
+/**
+ * 是否为页面 / 路由处理器文件
+ * @param {string} file 相对 app 目录的 POSIX 路径
+ * @returns {boolean}
+ */
+const isRouteFile = (file) => basename(file) === PAGE_FILE || basename(file) === HANDLER_FILE;
+
+/**
  * 把 app 目录下的文件相对路径映射为路由 URL
  * @param {string[]} files 相对 app 目录的 POSIX 路径（如 'library/page.tsx'、'api/cues/[id]/route.ts'）
- * @returns {string[]} 路由列表（与入参同序）；非页面 / 路由文件不产生条目
+ * @returns {string[]} 路由列表（与入参同序）；非页面 / 路由处理器文件不产生条目
  */
 export function toRoutes(files) {
   return files.flatMap((file) => {
-    const match = ROUTE_FILE.exec(file);
-    if (!match) return [];
-    const segments = (match[1] ?? '')
+    if (!isRouteFile(file)) return [];
+    const dir = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '';
+    const segments = dir
       .split('/')
       .filter((s) => s !== '' && !ROUTE_GROUP.test(s))
       .map((s) => s.replaceAll(DYNAMIC_SEGMENT, PLACEHOLDER));
@@ -66,9 +84,7 @@ export function toRoutes(files) {
  * @returns {string[]} 相对 app 目录的路径
  */
 export function listRouteFiles(appDir) {
-  return readdirSync(appDir, { recursive: true })
-    .map(String)
-    .filter((f) => ROUTE_FILE.test(f));
+  return readdirSync(appDir, { recursive: true }).map(String).filter(isRouteFile);
 }
 
 /**
@@ -76,7 +92,7 @@ export function listRouteFiles(appDir) {
  * @param {string}   baseUrl     被预热的服务地址（不带尾斜杠）
  * @param {string[]} routes      路由列表（按传入顺序入队）
  * @param {number}   deadlineMs  总时限（毫秒，从调用时刻起算）
- * @param {number}   concurrency 并发数
+ * @param {number}   concurrency 并发数（下界为 1：0 个 worker 会让结果全是空洞却「零失败」）
  * @returns {Promise<WarmResult[]>} 每条路由的结果（与 routes 顺序一致）
  */
 export async function warm(baseUrl, routes, deadlineMs, concurrency) {
@@ -101,13 +117,13 @@ export async function warm(baseUrl, routes, deadlineMs, concurrency) {
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(concurrency, routes.length) }, worker));
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, routes.length)) }, worker));
   return results;
 }
 
 /**
  * 命令行入口：解析参数 → 列路由 → 预热 → 打印摘要
- * @returns {Promise<number>} 退出码（0 全部有响应 / 1 未完成 / 2 参数误用）
+ * @returns {Promise<number>} 退出码（0 全部成功 / 1 有失败 / 2 参数误用）
  */
 async function main() {
   const args = process.argv.slice(2);
@@ -125,27 +141,36 @@ async function main() {
   // 页面在前、路由处理器在后：页面的客户端 chunk 是「点击后才跳转」的主因，优先编完。
   // 处理器不一定在 /api/ 下（如 /artifacts/[id]），按文件名区分而不是按 URL 前缀
   const files = listRouteFiles(APP_DIR);
-  const pages = toRoutes(files.filter((f) => /page\.tsx$/.test(f)));
-  const apis = toRoutes(files.filter((f) => /route\.ts$/.test(f)));
+  const pages = toRoutes(files.filter((f) => basename(f) === PAGE_FILE));
+  const handlers = toRoutes(files.filter((f) => basename(f) === HANDLER_FILE));
   if (listOnly) {
-    console.log([...pages, ...apis].join('\n'));
+    console.log([...pages, ...handlers].join('\n'));
     return 0;
   }
 
   const started = Date.now();
-  const results = await warm(baseUrl.replace(/\/$/, ''), [...pages, ...apis], DEADLINE_MS, CONCURRENCY);
-  const missed = results.filter((r) => r.status === null);
-  const non2xx = results.filter((r) => r.status !== null && r.status >= 300).length;
-  for (const r of missed) console.error(`  ✗ ${r.route} — ${r.error}`);
+  const results = await warm(baseUrl.replace(/\/$/, ''), [...pages, ...handlers], DEADLINE_MS, CONCURRENCY);
+  const failed = results.filter((r) => !isWarmOk(r.status));
+  const expected = results.filter((r) => r.status >= 300).length;
+  for (const r of failed) console.error(`  ✗ ${r.route} — ${r.status === null ? r.error : `HTTP ${r.status}`}`);
   console.log(
-    `预热 ${results.length} 条路由（页面 ${pages.length} / 路由处理器 ${apis.length}）：` +
-      `${results.length - missed.length}/${results.length} 已响应，耗时 ${((Date.now() - started) / 1000).toFixed(1)}s` +
-      (non2xx > 0 ? `；非 2xx ${non2xx} 条（占位参数 / 仅写方法路由的预期结果）` : '')
+    `预热 ${results.length} 条路由（页面 ${pages.length} / 路由处理器 ${handlers.length}）：` +
+      `${results.length - failed.length}/${results.length} 成功，耗时 ${((Date.now() - started) / 1000).toFixed(1)}s` +
+      (expected > 0 ? `；其中占位参数 / 仅写方法路由的预期响应 ${expected} 条` : '')
   );
-  return missed.length === 0 ? 0 : 1;
+  return failed.length === 0 ? 0 : 1;
 }
 
-// 直接以脚本方式运行才执行 main；被测试 import 时不产生副作用
+// 直接以脚本方式运行才执行 main；被测试 import 时不产生副作用。
+// 用 exitCode 而非 exit()：后者会立即强退，stdout 接管道/文件时尚未刷出的摘要会整行丢失
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().then((code) => process.exit(code));
+  main().then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (err) => {
+      console.error(err);
+      process.exitCode = 1;
+    }
+  );
 }

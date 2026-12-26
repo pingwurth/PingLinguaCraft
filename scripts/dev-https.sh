@@ -64,11 +64,11 @@ mkcert -cert-file "$CERT_DIR/dev.crt" -key-file "$CERT_DIR/dev.key" \
 
 echo "证书已生成于 $CERT_DIR（已加入 .gitignore，不会入库）"
 
-# 生产构建判定看 .next/BUILD_ID：next dev 与被打断的 next build 都会留下
-# 没有 BUILD_ID 的 .next 目录，只看目录存在会误判跳过构建
+# 生产构建判定与 start.sh prod 同源（lib.sh 的 web_build_stale）：产物缺失或比源码旧都重建，
+# 否则改完代码直接起会是陈旧构建
 cd "$ROOT/apps/web"
-if [[ ! -f ".next/BUILD_ID" ]]; then
-  echo "未发现有效生产构建（缺 .next/BUILD_ID），先执行 pnpm build ..."
+if web_build_stale "$ROOT"; then
+  echo "生产构建缺失或比源码旧，先执行 pnpm build ..."
   pnpm build
 fi
 
