@@ -99,15 +99,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   /* 移动前置校验：材料存在未删、目标卷存在、无进行中任务。
    * 任务占用是硬闸——导入/重 STT/重译以绝对路径往材料目录写产物，迁移中
-   * 改道会把产物散落旧路径（伪就绪/伪失败）；完成后再移 */
-  let movePaths: { mediaPath: string | null; peaksPath: string | null } | null = null;
+   * 改道会把产物散落旧路径（伪就绪/伪失败）；完成后再移。
+   * 可执行形态把 media/peaks 一并带出（取自 liveMaterial 行，避免二次查询
+   * 与「闭包外可变量 + 非空断言」的脆弱不变量） */
   const move =
     targetId !== null
       ? (() => {
           // 在册口径单源 liveMaterial（存在且未软删；collectionId 整行自带）
           const row = liveMaterial(pid);
           if (!row) return 'no-material' as const;
-          movePaths = { mediaPath: row.mediaPath, peaksPath: row.peaksPath };
           if (row.collectionId === targetId) return null;
           const target = db
             .select({ id: collections.id })
@@ -116,7 +116,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             .all()[0];
           if (!target) return 'no-target' as const;
           if (countActiveJobs(db, pid) > 0) return 'busy' as const;
-          return { from: row.collectionId, to: targetId };
+          return { from: row.collectionId, to: targetId, mediaPath: row.mediaPath, peaksPath: row.peaksPath };
         })()
       : null;
   if (move === 'no-material') return materialNotFoundResponse();
@@ -136,9 +136,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   let mediaPath: string | null = null;
   let peaksPath: string | null = null;
   if (move) {
-    // media/peaks 取自 liveMaterial 行（存在性校验同源，不再二次查询；move 为真时 movePaths 必已赋值）
-    mediaPath = movePaths!.mediaPath;
-    peaksPath = movePaths!.peaksPath;
+    mediaPath = move.mediaPath;
+    peaksPath = move.peaksPath;
     const prefix = `${move.from}/${pid}/`;
     const badMedia = (mediaPath && !mediaPath.startsWith(prefix)) || (peaksPath && !peaksPath.startsWith(prefix));
     const badRecording = db

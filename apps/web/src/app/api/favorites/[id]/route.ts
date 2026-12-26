@@ -23,8 +23,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const body = await readJsonBody<{ categoryId?: number | null; noteMd?: string | null }>(request);
   if (body === null) return NextResponse.json({ error: '请求体非法' }, { status: 400 });
   // 归类可选字段与 POST / analyze 同源校验：形态 / 在册 / userId 收窄（脏 id 此前直撞 FK 变 500）
-  const catError = invalidCategoryId(body.categoryId);
-  if (catError) return catError;
+  const catReject = invalidCategoryId(body.categoryId);
+  if (catReject) return catReject;
   const patch: Record<string, unknown> = { updatedAt: new Date() };
   if (body.categoryId !== undefined) patch.categoryId = body.categoryId;
   if (body.noteMd !== undefined) patch.noteMd = body.noteMd;

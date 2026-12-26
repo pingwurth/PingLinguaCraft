@@ -23,8 +23,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (body === null) return NextResponse.json({ error: '请求体非法' }, { status: 400 });
   // 归类可选字段与 favorites POST/PATCH 同源校验（形态 / 在册 / userId 收窄）——
   // 脏 id 此前直撞 FK 变 500，别家分类此前也可挂到本用户收藏上
-  const catError = invalidCategoryId(body.categoryId);
-  if (catError) return catError;
+  const catReject = invalidCategoryId(body.categoryId);
+  if (catReject) return catReject;
   const cueId = parseIdParam(id);
   if (cueId === null) return NextResponse.json({ error: '参数非法' }, { status: 400 });
   const db = getDb();
