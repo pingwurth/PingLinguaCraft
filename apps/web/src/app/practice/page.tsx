@@ -15,7 +15,7 @@ import { api } from '@/lib/api';
 import { errMsg } from '@/lib/format';
 import { isLoadFailure } from '@/lib/queries';
 import { quizTypeLabel } from '@/lib/quiz';
-import type { WrongDTO } from '@/features/practice/QuizTab';
+import type { WrongDTO } from '@/features/practice/types';
 
 /** 材料行（演练入口用） */
 interface PracticeMaterial {

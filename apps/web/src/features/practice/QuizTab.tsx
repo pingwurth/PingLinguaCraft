@@ -16,6 +16,7 @@ import { errMsg } from '@/lib/format';
 import { isLoadFailure } from '@/lib/queries';
 import { quizTypeLabel } from '@/lib/quiz';
 import { INPUT_CLS, PRIMARY_BTN_SM, SECONDARY_BTN_SM } from '@/lib/ui-classes';
+import type { WrongDTO } from './types';
 
 /**
  * 选择题选项钮着色（交卷判对 → 误选 → 已选 → 默认；早返回拍平多态，
@@ -44,15 +45,6 @@ interface GradeResult {
   correct: boolean;
   reference?: string;
   attemptId: number;
-}
-
-/** 错题形态（演练场页的全局错题回顾共用这份接口口径） */
-export interface WrongDTO {
-  id: number;
-  type: string;
-  question: QQuizData['questions'][number];
-  userAnswer: string | null;
-  createdAt: string;
 }
 
 /** 出题任务快照：/api/jobs/:id 返回的任务字段子集（状态声明与轮询返回值共用，不各抄一份） */

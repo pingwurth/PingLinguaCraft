@@ -30,7 +30,7 @@ const DYNAMIC_SEGMENT = /\[[^\]]*\]\]?/g;
 /** 占位值：只为触发编译，处理器会以参数非法拒绝 */
 const PLACEHOLDER = '0';
 /** 视为预热成功的状态码：2xx 之外是占位参数（400/404）与仅写方法路由（405）的预期响应 */
-const isWarmOk = (status) => status !== null && (status < 300 || status === 400 || status === 404 || status === 405);
+const isWarmOk = (status) => status !== null && status >= 200 && (status < 300 || status === 400 || status === 404 || status === 405);
 
 /** 脚本所在目录 → apps/web/src/app（不依赖调用方 cwd：start.sh 在任意目录调用） */
 const APP_DIR = fileURLToPath(new URL('../src/app', import.meta.url));
@@ -151,7 +151,7 @@ async function main() {
   const started = Date.now();
   const results = await warm(baseUrl.replace(/\/$/, ''), [...pages, ...handlers], DEADLINE_MS, CONCURRENCY);
   const failed = results.filter((r) => !isWarmOk(r.status));
-  const expected = results.filter((r) => r.status >= 300).length;
+  const expected = results.filter((r) => isWarmOk(r.status) && r.status >= 300).length;
   for (const r of failed) console.error(`  ✗ ${r.route} — ${r.status === null ? r.error : `HTTP ${r.status}`}`);
   console.log(
     `预热 ${results.length} 条路由（页面 ${pages.length} / 路由处理器 ${handlers.length}）：` +

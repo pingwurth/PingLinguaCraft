@@ -64,6 +64,15 @@ mkcert -cert-file "$CERT_DIR/dev.crt" -key-file "$CERT_DIR/dev.key" \
 
 echo "证书已生成于 $CERT_DIR（已加入 .gitignore，不会入库）"
 
+# 启动前先探 3000 端口：已被占用时 next start 会立刻 EADDRINUSE 退出，而 wait_http
+# 会把占用者误当上游「就绪」，手机流量被静默转发到别人的进程上。
+# 必须排在构建之前：next build 会清写 .next，占用者若是 next 进程（dev 或另一份 next start），
+# 先构建等于在活跃服务脚下改写构建产物（症状：全站 client-side exception / 页面卡「装载中」）
+if [[ -n "$(port_pid 3000)" ]]; then
+  echo "端口 3000 已被占用（可能是 ./scripts/start.sh 的 dev 服务在跑）。dev-https 需要 next start 独占 3000，请先停掉占用者（./scripts/stop.sh）再试。" >&2
+  exit 1
+fi
+
 # 生产构建判定与 start.sh prod 同源（lib.sh 的 web_build_stale）：产物缺失或比源码旧都重建，
 # 否则改完代码直接起会是陈旧构建
 cd "$ROOT/apps/web"
@@ -74,12 +83,6 @@ fi
 
 # 后台启动上游 next start（HTTP 仅回环）：lib.sh 的 spawn_group（与 start.sh 共用），
 # 退出/中断时按进程组整体回收——只 kill 包装进程会留下 next-server 孙进程占着 3000
-# 启动前先探 3000 端口：已被占用时 next start 会立刻 EADDRINUSE 退出，而 wait_http
-# 会把占用者误当上游「就绪」，手机流量被静默转发到别人的进程上
-if [[ -n "$(port_pid 3000)" ]]; then
-  echo "端口 3000 已被占用（可能是 ./scripts/start.sh 的 dev 服务在跑）。dev-https 需要 next start 独占 3000，请先停掉占用者（./scripts/stop.sh）再试。" >&2
-  exit 1
-fi
 echo "启动上游 next start（127.0.0.1:3000）..."
 # 回收逻辑先于 spawn 注册：spawn 之后任何一步失败/中断（set -e 退出、Ctrl+C）都会
 # 触发 EXIT trap——若 trap 注册太晚（spawn_group 的 3s 检测误报失败后脚本已退），
