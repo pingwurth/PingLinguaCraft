@@ -14,16 +14,11 @@ import Link from 'next/link';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { MarkdownView } from '@/components/MarkdownView';
 import { api } from '@/lib/api';
+import { errMsg } from '@/lib/format';
 import { waitForJob } from '@/lib/jobs/wait';
 import { isLoadFailure } from '@/lib/queries';
 import { genLabel, hasDeepArtifact, useArtifactGenerate } from '@/lib/useArtifactGeneration';
 import { INPUT_CLS, PRIMARY_BTN_SM, SECONDARY_BTN_SM, genBtnCls } from '@/lib/ui-classes';
-
-/** 错误信息提取（网络异常与服务端 { error } 统一为可展示文本；非 Error 拒绝给中性兜底，
- *  调用点自行加「生成失败 / 保存失败 / 装载失败」前缀） */
-function errMsg(e: unknown): string {
-  return e instanceof Error && e.message ? e.message : '未知错误';
-}
 
 /** 词本形态 */
 interface BookDTO {

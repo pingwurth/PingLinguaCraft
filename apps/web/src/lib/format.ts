@@ -87,3 +87,12 @@ export function fmtClock(ms: number): string {
   const two = (n: number) => String(n).padStart(2, '0');
   return h > 0 ? `${h}:${two(m)}:${two(sec)}` : `${m}:${two(sec)}`;
 }
+
+/**
+ * 未知值 → 可展示错误文本（网络异常与服务端 { error } 的统一口径单源）。非 Error
+ * 或 message 为空串给中性兜底「未知错误」；调用点自行加「装载失败 / 保存失败」等前缀
+ * @param e 任意抛出值
+ */
+export function errMsg(e: unknown): string {
+  return e instanceof Error && e.message ? e.message : '未知错误';
+}

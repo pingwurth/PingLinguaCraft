@@ -12,6 +12,8 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { errMsg } from '@/lib/format';
+import { isLoadFailure } from '@/lib/queries';
 import { quizTypeLabel } from '@/lib/quiz';
 
 /** 材料行（演练入口用） */
@@ -125,10 +127,10 @@ export default function PracticePage() {
       <p className="py-12 text-center text-body-sm text-on-surface-variant">装载中…</p>
     );
     // 判据是「没有数据」：到手后的后台重取失败也会置 isError，那时缓存还在、照常可练
-    if (recent.isError && !recent.data) return (
+    if (isLoadFailure(recent)) return (
       /* 装载失败（失败 ≠ 空） */
       <p className="py-12 text-center text-body-sm text-destructive">
-        可练习材料装载失败：{recent.error.message}
+        可练习材料装载失败：{errMsg(recent.error)}
       </p>
     );
     if ((recent.data ?? []).length === 0) return (
@@ -175,7 +177,7 @@ export default function PracticePage() {
     // 错题查询依赖材料列表：列表失败 / 在途时它是禁用态（isLoading=false、data 为空），
     // 不拦就会落进下面的「没有错题记录」——把「装不出来」说成「没有」
     // 判据是「没有数据」而不是 isError：列表到手后的后台重取失败也会置 isError，那时缓存还在、照常可答
-    if (recent.isError && !recent.data) return (
+    if (isLoadFailure(recent)) return (
       /* 材料列表失败：说明错题不可用的原因 */
       <p className="p-3 text-center text-body-sm text-destructive">材料列表装载失败，错题暂不可用</p>
     );
@@ -183,10 +185,10 @@ export default function PracticePage() {
       /* 装载中（材料列表在途时错题查询尚未启用，同样走这里，不留一片空白） */
       <p className="p-3 text-center text-body-sm text-on-surface-variant">错题装载中…</p>
     );
-    if (recentWrong.isError && !recentWrong.data) return (
+    if (isLoadFailure(recentWrong)) return (
       /* 装载失败（同样只在没有缓存时接管） */
       <p className="p-3 text-center text-body-sm text-destructive">
-        错题装载失败：{recentWrong.error.message}
+        错题装载失败：{errMsg(recentWrong.error)}
       </p>
     );
     if ((recentWrong.data ?? []).length === 0) return (

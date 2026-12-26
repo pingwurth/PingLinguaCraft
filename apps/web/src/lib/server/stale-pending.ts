@@ -46,6 +46,9 @@ function activeJobTargets(
  * - 任务行早已不存在（早于「失败落 failed」兜底的历史数据）：直接落 failed；
  * - 任务行停在 queued / running 但本进程没人在跑（web 进程被杀后没人续跑）：续跑一次，
  *   落终态后下次读取再收敛（本次不动它——续跑可能成功）。
+ * 注意 recoverStaleJobs 是全量续跑（复活没人在跑的 queued/running 任务，不限本类型）：
+ * 触发面也不止任务页——收藏 / 词本 / 设置页回查这些读路径都会顺带续跑 web 崩溃时
+ * 遗留的大管线（导入 / STT 等）。这是有意的自愈兜底，往读路径上再挂本函数时要知情。
  * 正常读取（没有 pending 行，或任务确实在跑）只有两次小查询，不发生任何写入。
  */
 function healStale(opts: {

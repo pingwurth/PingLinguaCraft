@@ -18,6 +18,7 @@ import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MarkdownView } from '@/components/MarkdownView';
 import { api } from '@/lib/api';
+import { errMsg } from '@/lib/format';
 import { genLabel, hasDeepArtifact, useArtifactGenerate, type WordArtifactPath } from '@/lib/useArtifactGeneration';
 import { ttsAudioUrl } from '@/lib/ttsUrl';
 import { type Discriminate, type WriteCheck } from '@/lib/manualCard';
@@ -63,11 +64,6 @@ interface QueueResp {
 
 /** 仿写点拨结果形态（响应壳；check 形态取自服务端 schema 单源） */
 type WriteCheckResult = { check: WriteCheck };
-
-/** 错误信息提取（网络异常与服务端 { error } 统一为可展示文本） */
-function errMsg(e: unknown): string {
-  return e instanceof Error ? e.message : '生成失败';
-}
 
 /**
  * 单次朗读 hook：新播放前中断上一段；卸载时停掉在播朗读并让未到的异步

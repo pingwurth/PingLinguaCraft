@@ -19,6 +19,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { seededPick, seededShuffle, type SRating } from '@pinglc/core';
 import { api } from '@/lib/api';
+import { errMsg } from '@/lib/format';
 import { ttsAudioUrl } from '@/lib/ttsUrl';
 import { escapeRegExp } from '@/lib/regexp';
 
@@ -40,20 +41,22 @@ interface QueueResp {
   stats: { totalWords: number; dueCount: number; newCount: number };
 }
 
-/** 从 AI 笔记里抽「释义」首行（粗解析，够用）。题干按纯文本展示，所以粗体标记与列表符都要去掉：
- *  先去粗体标记再去列表符——反过来做的话，要么把「**n.**」的粗体起始当成列表符吃掉一个星号，
- *  要么得要求列表符后面必有空白，「-n.」这种无空格的列表符就漏了 */
+/** 从 AI 笔记里抽「释义」首行（粗解析，够用）。题干按纯文本展示，标记要去掉：成对剥
+ *  「**粗体**」与行首「*强调*」对——强调对必须先于列表符剥，否则 ^[-*] 会把「*n.*」的
+ *  开星当列表符吃掉，残成「n.*」；再去列表符（- / *，后接空白可有可无，「-n.」也覆盖）。
+ *  不成对的孤立星号是正文（如「2 ** 3」），不动。截断按码点数，emoji 不截半 */
 function extractMeaning(aiNote: string | null): string | null {
   if (!aiNote) return null;
   const m = aiNote.match(/##\s*释义\s*\n+([\s\S]*?)(?:\n\n|\n##|$)/);
   if (!m) return null;
-  const line = m[1]!.trim().split('\n')[0]!.replace(/\*\*/g, '').replace(/^[-*]\s*/, '').trim();
-  return line.length > 2 ? line.slice(0, 60) : null;
-}
-
-/** 错误信息提取（网络异常与服务端 { error } 统一为可展示文本） */
-function errMsg(e: unknown): string {
-  return e instanceof Error ? e.message : '请求失败';
+  const line = m[1]!
+    .trim()
+    .split('\n')[0]!
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/^\*([^*]+)\*/, '$1')
+    .replace(/^[-*]\s*/, '')
+    .trim();
+  return line.length > 2 ? Array.from(line).slice(0, 60).join('') : null;
 }
 
 /** 四档评分钮（需求 18：按记忆程度）：[档位, 文案, 配色类]——每档各给全套配色类，

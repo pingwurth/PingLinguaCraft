@@ -12,6 +12,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { MarkdownView } from '@/components/MarkdownView';
 import { api } from '@/lib/api';
 import { CATEGORY_NAME_MAX } from '@/lib/limits';
+import { isLoadFailure } from '@/lib/queries';
 import { INPUT_CLS, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 
 /** 失败提示文案（页内各处同一拼法：<操作>失败：<原因>） */
@@ -124,7 +125,7 @@ export default function FavoritesPage() {
       <p className="py-16 text-center text-body-sm text-on-surface-variant">装载中…</p>
     );
     // 判据是「没有数据」：有解析在跑时本查询每 2.5s 轮询，偶发一次失败不能把已到手的藏句冲掉
-    if (list.isError && !list.data) return (
+    if (isLoadFailure(list)) return (
       /* 装载失败（失败 ≠ 尚无藏句） */
       <p className="py-16 text-center text-body-sm text-destructive">
         {failText('句藏装载', list.error)}

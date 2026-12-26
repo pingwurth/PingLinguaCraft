@@ -506,18 +506,22 @@ export default function SettingsPage() {
 
   /* 进页回查在途下载任务：任务 id 只是组件态，刷新即丢——服务端任务行还在，不接上
      就看不到进度，还能再点出第二个任务。GET /api/jobs 返回全部活跃（queued/running）任务；
-     接上后下方轮询与「下载模型」键的禁用都随 modelJob 生效 */
+     接上后下方轮询与「下载模型」键的禁用都随 modelJob 生效。回查失败不置 jobLookupDone：
+     按钮保持禁用，宁可不下载也不在看不见在途任务时点出重复任务 */
   useEffect(() => {
-    if (modelJobId) return;
+    if (modelJobId) {
+      setJobLookupDone(true); // 已接上在途任务：防重复由任务状态接管，任务结束后重跑本效果放行
+      return;
+    }
     api<{ jobs: JobDTO[] }>('/api/jobs')
       .then((r) => {
         const running = r.jobs.find(
           (j) => j.type === 'model_download' && (j.status === 'queued' || j.status === 'running')
         );
         if (running) setModelJobId(running.id);
+        else setJobLookupDone(true); // 回查成功且确认无在途任务，才放行下载键
       })
-      .catch(() => undefined)
-      .finally(() => setJobLookupDone(true));
+      .catch(() => undefined);
   }, [modelJobId]);
 
   /* 下载成功后刷新引擎能力（翻转「已就绪」徽标；按状态变更触发一次）。
@@ -1037,7 +1041,7 @@ export default function SettingsPage() {
                   <span className="text-label-md">
                     kokoro 模型未下载（模型+音色约 336MB，存 ~/.pinglc/models/kokoro/；已在位的文件只补缺失）
                   </span>
-                  {/* 一键下载（提交中 / 下载进行中禁用） */}
+                  {/* 一键下载（任务回查未完成 / 提交中 / 下载进行中禁用） */}
                   <button
                     type="button"
                     onClick={() => startDownload.mutate()}

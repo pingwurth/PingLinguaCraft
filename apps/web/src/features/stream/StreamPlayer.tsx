@@ -23,7 +23,7 @@ import { useMediaClock } from '@/features/player/useMediaClock';
 import { useProgressReporter } from '@/features/player/useProgressReporter';
 import { PLAYER_RATES, RESUME_SEEK_MIN_MS, clampSeekMs, resolveResumeSeekMs } from '@/features/player/rates';
 import { api, type CueDTO, type StreamQueueItem } from '@/lib/api';
-import { fmtClock } from '@/lib/format';
+import { errMsg, fmtClock } from '@/lib/format';
 import { isLoadFailure } from '@/lib/queries';
 import { SECONDARY_BTN_SM } from '@/lib/ui-classes';
 import { scrollWithinToCenter } from '@/features/player/scroll';
@@ -342,7 +342,7 @@ export function StreamPlayer({ queue }: { queue: StreamQueueItem[] }) {
               /* 装载失败可见可重试：静默空白会让用户以为该材料没有字幕 */
               return (
                 <div className="flex flex-col items-center gap-3 py-8 text-center">
-                  <p className="text-body-sm text-destructive">字幕装载失败：{cuesQuery.error?.message ?? '未知错误'}</p>
+                  <p className="text-body-sm text-destructive">字幕装载失败：{errMsg(cuesQuery.error)}</p>
                   <button type="button" onClick={() => void cuesQuery.refetch()} className={SECONDARY_BTN_SM}>
                     重试
                   </button>

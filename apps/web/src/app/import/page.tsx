@@ -21,7 +21,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Collection, type JobDTO, type ProviderDTO } from '@/lib/api';
 import { FOCUSABLE_SELECTOR } from '@/lib/focus';
 import { COLLECTION_NAME_MAX, SUBTITLE_MAX_BYTES, SUBTITLE_MAX_ERROR } from '@/lib/limits';
-import { progressTone } from '@/lib/format';
+import { errMsg, progressTone } from '@/lib/format';
 import { isLoadFailure } from '@/lib/queries';
 import { INPUT_CLS, OUTLINE_SEAL_BTN_SM, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 
@@ -311,13 +311,15 @@ function ImportWizard() {
     }
   }, [collections.data]);
 
+  const pending = upload.isPending || link.isPending || textImport.isPending;
+
   /** 切换导入路径页签：清掉上一路径残留的提交错误与提示——mutation.error 会一直挂到
       下一次 mutate 前，跨页签不清会把本页签的新提示（如字幕超限）顶成旧错误。
       在途提交时不 reset：reset 只清 observer 态不取消请求，isPending 立刻翻假会解除
-      提交钮禁用，造成同一素材重复导入 */
+      提交钮禁用，造成同一素材重复导入（判据复用下方 pending 单源） */
   const switchKind = (k: ImportKind) => {
     setKind(k);
-    if (upload.isPending || link.isPending || textImport.isPending || createCollection.isPending) return;
+    if (pending || createCollection.isPending) return;
     upload.reset();
     link.reset();
     textImport.reset();
@@ -325,9 +327,9 @@ function ImportWizard() {
     setNoticeError(null);
   };
 
-  const pending = upload.isPending || link.isPending || textImport.isPending;
   const submitError = upload.error ?? link.error ?? textImport.error ?? createCollection.error;
-  const errMsg = submitError instanceof Error ? submitError.message : noticeError;
+  /* 失败条文案（提交错误优先；无则提示性错误）。errMsg 是 lib/format 的错误格式化函数，此处刻意错开命名 */
+  const bannerError = submitError instanceof Error ? submitError.message : noticeError;
 
   /* 三路提交与表单校验按 kind 单源取用（不写嵌套三元，映射在 hook 期之外就地构造） */
   const submitMutation = { file: upload, link: link, text: textImport }[kind];
@@ -411,10 +413,11 @@ function ImportWizard() {
               ))}
             </select>
           </div>
-          {/* 卷列表装载失败：说明原因 + 重试（失败 ≠ 没有卷；没有这一条的话提交钮只是无声置灰） */}
-          {collections.isError && (
+          {/* 卷列表真装载失败：说明原因 + 重试（失败且无缓存 ≠ 没有卷；有缓存时后台重取
+              偶发失败不报错——下拉照常可选、提交钮照常可点，判据与 collectionUnverified 同源） */}
+          {isLoadFailure(collections) && (
             <p role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-body-sm text-destructive">
-              材料集列表装载失败：{collections.error.message}
+              材料集列表装载失败：{errMsg(collections.error)}
               {/* 重试 */}
               <button type="button" className={SECONDARY_BTN_SM} onClick={() => void collections.refetch()}>
                 重试
@@ -558,9 +561,9 @@ function ImportWizard() {
 
         {/* 错误提示 */}
         {/* 操作失败条（提交 / 立卷 / 清理失败记录） */}
-        {errMsg && (
+        {bannerError && (
           <p role="alert" className="mb-4 rounded-sm border border-destructive/40 bg-destructive/5 p-3 text-body-sm text-destructive">
-            {errMsg}
+            {bannerError}
           </p>
         )}
 

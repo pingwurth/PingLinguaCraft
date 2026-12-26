@@ -13,6 +13,8 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { StreamPlayer } from '@/features/stream/StreamPlayer';
 import { api, type StreamQueueItem } from '@/lib/api';
+import { errMsg } from '@/lib/format';
+import { isLoadFailure } from '@/lib/queries';
 
 /** 页面容器（与首页同款冷灰页底；移动 px-5，桌面 px-10） */
 const PAGE_CLS = 'w-full bg-surface px-5 py-6 md:px-10 md:py-10 md:pb-16';
@@ -37,12 +39,13 @@ export default function StreamPage() {
       </div>
     );
   }
-  if (queueQuery.isError) {
+  if (isLoadFailure(queueQuery)) {
     return (
-      /* 装载失败（带原因；失败 ≠ 空队列） */
+      /* 装载失败（带原因；失败 ≠ 空队列）。有缓存数据时不接管：重聚焦偶发重取失败
+         不把已汇聚的队列冲成整屏失败页 */
       <div className={PAGE_CLS}>
         <p className="py-16 text-center text-body-sm text-destructive">
-          语流队列装载失败：{queueQuery.error.message}
+          语流队列装载失败：{errMsg(queueQuery.error)}
         </p>
       </div>
     );

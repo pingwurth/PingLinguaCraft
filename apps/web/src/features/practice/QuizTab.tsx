@@ -8,10 +8,12 @@
  * 重新出题会替换当前测验，走共享确认弹窗（ConfirmDialog）二次确认。
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { api, type JobDTO } from '@/lib/api';
+import { errMsg } from '@/lib/format';
+import { isLoadFailure } from '@/lib/queries';
 import { quizTypeLabel } from '@/lib/quiz';
 import { INPUT_CLS, PRIMARY_BTN_SM, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 
@@ -87,6 +89,20 @@ export function QuizTab({ materialId, active }: { materialId: number; active: bo
     queryFn: () => api<{ quiz: { artifactId: number; provider: string | null; data: QQuizData } | null; wrongCount: number }>(`/api/materials/${materialId}/quiz`),
     enabled: everActive,
   });
+
+  /* 常驻挂载丢掉了 useQuery 的 refetchOnMount：页签再次激活时补一次重取，
+     否则另一台设备生成的测验 / 错题数要等窗口聚焦才刷新。首次激活不重取
+     （enabled 已触发装载，重取会连发两份请求） */
+  const notFirstActiveRef = useRef(false);
+  useEffect(() => {
+    if (!active) return;
+    if (!notFirstActiveRef.current) {
+      notFirstActiveRef.current = true;
+      return;
+    }
+    void quizQuery.refetch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只随激活态触发；quizQuery 对象身份随查询状态变化，进依赖会无限重取
+  }, [active]);
 
   const questions = quizQuery.data?.quiz?.data.questions ?? [];
   const artifactId = quizQuery.data?.quiz?.artifactId ?? null;
@@ -216,11 +232,11 @@ export function QuizTab({ materialId, active }: { materialId: number; active: bo
 
   /* 装载失败：与「尚未出题」分开——装不出来 ≠ 没有，落进空态会引导用户再花一次 LLM 调用去生成。
      只在没有可用缓存时接管：交卷后的后台重取偶发失败时缓存还在，整屏报错会把刚判完的卷面冲掉 */
-  if (quizQuery.isError && !quizQuery.data) {
+  if (isLoadFailure(quizQuery)) {
     return (
       <div className="flex flex-col items-center gap-3 py-16" role="alert">
         {/* 失败原因 */}
-        <p className="text-center text-body-sm text-destructive">测验装载失败：{(quizQuery.error as Error).message}</p>
+        <p className="text-center text-body-sm text-destructive">测验装载失败：{errMsg(quizQuery.error)}</p>
         {/* 重试 */}
         <button type="button" className={SECONDARY_BTN_SM} onClick={() => void quizQuery.refetch()}>
           重试
