@@ -30,7 +30,10 @@
 import { readdirSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-/** App Router 约定的页面 / 路由处理器文件名 */
+/**
+ * App Router 约定的页面 / 路由处理器文件名。
+ * 仓库全用 TypeScript，只认这两种扩展名：有人加了 page.js / route.jsx 时那条路由不会被预热（首访慢一次，摘要仍是全部成功）
+ */
 const PAGE_FILE = 'page.tsx';
 const HANDLER_FILE = 'route.ts';
 /** 路由组目录 (group)：只用于组织文件，不进入 URL */
@@ -108,6 +111,17 @@ export function listRouteFiles(appDir) {
 }
 
 /**
+ * 预热目标的顺序：页面在前、路由处理器在后（sort 是稳定排序，组内保持文件顺序）
+ * @param {WarmTarget} a
+ * @param {WarmTarget} b
+ * @returns {number}
+ */
+const pageFirst = (a, b) => {
+  if (a.method === b.method) return 0;
+  return a.method === 'GET' ? -1 : 1;
+};
+
+/**
  * 逐条请求路由直到全部完成或超出总时限
  * @param {string}       baseUrl     被预热的服务地址（不带尾斜杠）
  * @param {WarmTarget[]} targets     预热目标（按传入顺序入队）
@@ -131,10 +145,15 @@ export async function warm(baseUrl, targets, deadlineMs, concurrency) {
       }
       try {
         const res = await fetch(baseUrl + route, { method, signal: AbortSignal.timeout(msLeft) });
-        results[i] = { route, status: res.status };
         // 取消响应体才释放连接：不读的 body 会占着 socket 直到 GC，推迟进程自然退出。
-        // 状态码已到手，释放失败（如超时后 body 流已出错）不影响预热结论——单独兜住
-        await res.body?.cancel().catch(() => {});
+        // 状态码已到手，释放失败（超时后 body 流已出错，甚至同步抛错）不影响预热结论——单独兜住，
+        // 不能落进下面那个 catch 把已拿到的状态码覆盖成「没响应」
+        try {
+          await res.body?.cancel();
+        } catch {
+          // 释放失败无所谓：结论只看状态码
+        }
+        results[i] = { route, status: res.status };
       } catch (err) {
         results[i] = { route, status: null, error: err instanceof Error ? err.message : String(err) };
       }
@@ -167,9 +186,8 @@ async function main() {
     }
   }
 
-  // 页面在前、路由处理器在后：页面的客户端 chunk 是「点击后才跳转」的主因，优先编完（sort 是稳定排序，
-  // 组内保持文件顺序）
-  const targets = toRoutes(listRouteFiles(APP_DIR)).sort((a, b) => (a.method === b.method ? 0 : a.method === 'GET' ? -1 : 1));
+  // 页面在前、路由处理器在后：页面的客户端 chunk 是「点击后才跳转」的主因，优先编完
+  const targets = toRoutes(listRouteFiles(APP_DIR)).sort(pageFirst);
   // 一条都没有多半是路由文件约定变了或 app 目录挪了位置：预热 0 条不能报成功（排障用的 --list 同样报错）
   if (targets.length === 0) {
     console.error(`未发现任何可预热的路由（app 目录：${APP_DIR}）——请核对 page.tsx / route.ts 约定`);

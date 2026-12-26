@@ -27,9 +27,7 @@ interface PracticeMaterial {
 }
 
 /** 全局错题形态：接口给的错题行 + 所属材料（题目直接持有接口给的对象，不做序列化往返） */
-interface GlobalWrong extends Pick<WrongDTO, 'type' | 'question' | 'userAnswer' | 'createdAt'> {
-  materialId: number;
-}
+type GlobalWrong = WrongDTO & { materialId: number };
 
 /**
  * 入口行卡（复习入口 / 可练习材料共用形态：图标块 + 标题 + 元信息 + 右侧箭头）
@@ -108,6 +106,7 @@ export default function PracticePage() {
         .flatMap((m, i) =>
           wrongs[i]!.wrong.slice(0, 3).map(
             (w): GlobalWrong => ({
+              id: w.id,
               materialId: m.id,
               type: w.type,
               question: w.question,
@@ -202,11 +201,11 @@ export default function PracticePage() {
     );
     return (
       /* 错题条目卡 */
-      (recentWrong.data ?? []).map((w, i) => {
+      (recentWrong.data ?? []).map((w) => {
         const q = quizStem(w.question);
         return (
           <Link
-            key={i}
+            key={w.id}
             href={`/material/${w.materialId}`}
             className="block rounded-[8px] bg-surface-container-lowest p-3 shadow-sm transition-shadow hover:shadow-md"
           >

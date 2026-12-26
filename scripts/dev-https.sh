@@ -36,10 +36,11 @@ PORT=$((10#$PORT))
 # 不按 EUID 一刀切——系统开了 ip_unprivileged_port_start=0 或给了 CAP_NET_BIND_SERVICE 时普通用户也能绑，
 # 所以直接按反代的方式（0.0.0.0）试绑一次，绑不上才拦
 if (( PORT < 1024 )) && (( EUID != 0 )); then
-  if ! node -e "const s=require('node:net').createServer();s.once('error',()=>process.exit(1));s.listen(process.argv[1],'0.0.0.0',()=>s.close(()=>process.exit(0)))" "$PORT" 2>/dev/null; then
-    echo "代理端口 $PORT 当前用户无法监听（无权绑定特权端口，或已被其他用户的进程占用）。请换一个端口：$0 <代理端口>（默认 3443）" >&2
+  # 失败原因原样带出来（EACCES 无权绑定 / EADDRINUSE 已被占用 / node 缺失……），不猜
+  probe_err="$(node -e "const s=require('node:net').createServer();s.once('error',e=>{console.error(e.code||e.message);process.exit(1)});s.listen(process.argv[1],'0.0.0.0',()=>s.close(()=>process.exit(0)))" "$PORT" 2>&1 >/dev/null)" || {
+    echo "代理端口 $PORT 试绑失败（${probe_err:-未知原因}）。请换一个端口：$0 <代理端口>（默认 3443）" >&2
     exit 1
-  fi
+  }
 fi
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CERT_DIR="$ROOT/certs"
@@ -78,7 +79,7 @@ require_upstream_port_free() {
   local holder
   holder="$(port_pid "$UPSTREAM_PORT")"
   if [[ -n "$holder" ]]; then
-    echo "端口 $UPSTREAM_PORT 已被 $(pid_desc "$holder") 占用（可能是 ./scripts/start.sh 的 dev 服务在跑）。dev-https 需要 next start 独占 $UPSTREAM_PORT，请先停掉占用者（./scripts/stop.sh）再试。" >&2
+    echo "端口 $UPSTREAM_PORT 已被 $(pid_desc "$holder") 占用（多半是 ./scripts/start.sh 起的 web 服务，dev 或 prod 模式）。dev-https 需要 next start 独占 $UPSTREAM_PORT，请先停掉占用者（./scripts/stop.sh）再试。" >&2
     exit 1
   fi
 }
@@ -117,12 +118,12 @@ mkcert -cert-file "$CERT_DIR/dev.crt" -key-file "$CERT_DIR/dev.key" \
 
 echo "证书已生成于 $CERT_DIR（已加入 .gitignore，不会入库）"
 
-# 生产构建判定与 start.sh prod 同源（lib.sh 的 web_build_stale）：产物缺失或比源码旧都重建，
-# 否则改完代码直接起会是陈旧构建
+# 生产构建的判定与执行都与 start.sh prod 同源（lib.sh 的 web_build_stale / web_build）：
+# 产物缺失、比源码旧，或上次没构建完，都重建——否则改完代码直接起会是陈旧构建或半成品
 cd "$ROOT/apps/web"
 if web_build_stale "$ROOT"; then
-  echo "生产构建缺失或比源码旧，先执行 pnpm build ..."
-  pnpm build
+  echo "生产构建缺失、比源码旧，或跑过 dev / 上次没构建完，先执行 pnpm build ..."
+  web_build "$ROOT"
 fi
 
 # 构建期间端口可能被占：spawn 前再探一次

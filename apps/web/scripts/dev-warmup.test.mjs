@@ -129,13 +129,32 @@ test('warm：请求抛错与超出总时限都记为未响应，并带上原因'
   }
 });
 
-test('warm：读完就取消响应体（不读的 body 会占着连接）', async () => {
+test('warm：读完就取消响应体（不读的 body 会占着连接）；释放时抛错也不影响已拿到的状态码', async () => {
   const realFetch = globalThis.fetch;
-  let cancelled = 0;
-  globalThis.fetch = async () => ({ status: 200, body: { cancel: async () => void cancelled++ } });
+  const results = [
+    { status: 200, body: { cancel: async () => {} } },
+    { status: 204, body: { cancel: () => { throw new Error('流已关闭'); } } },
+    { status: 200, body: undefined },
+  ];
+  let calls = 0;
+  globalThis.fetch = async () => results[calls++];
   try {
-    await warm('http://dev', [{ route: '/a', method: 'GET' }], 1_000, 1);
-    assert.equal(cancelled, 1);
+    const got = await warm(
+      'http://dev',
+      [
+        { route: '/a', method: 'GET' },
+        { route: '/b', method: 'OPTIONS' },
+        { route: '/c', method: 'GET' },
+      ],
+      1_000,
+      1
+    );
+    assert.equal(calls, 3);
+    assert.deepEqual(got, [
+      { route: '/a', status: 200 },
+      { route: '/b', status: 204 },
+      { route: '/c', status: 200 },
+    ]);
   } finally {
     globalThis.fetch = realFetch;
   }

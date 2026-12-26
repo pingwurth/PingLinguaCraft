@@ -9,7 +9,7 @@
 #
 # 用法：source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # start.sh / stop.sh 的「是否在运行」判定一律走 service_pid（带 PID 复用防护），不要直接用 alive_pid
-# 「生产构建是否需要重做」一律走 web_build_stale（start.sh prod / dev-https.sh 共用），不要内联判 BUILD_ID
+# 生产构建一律走这一对：要不要建看 web_build_stale（以构建完成戳为准，不要内联判 BUILD_ID），建就用 web_build（成功才落戳）
 
 # ---- 探测占用某端口的进程 PID（无占用输出空串）----
 # 主径 ss（Linux iproute2，仅能看到本用户监听的 pid=）；缺失或无结果时回退 lsof
@@ -178,15 +178,23 @@ spawn_group() { # $1=pid文件 $2=日志文件 $3...=完整命令
   return 1
 }
 
-# ---- 生产构建是否需要重做：产物缺失，或比构建输入（web 源码/配置/环境文件、core 源码与其包入口、依赖清单）旧 ----
-# 判据是 .next/BUILD_ID 而不是目录存在：next dev 启动会清掉生产构建，被打断的 next build
-# 也会留下没有 BUILD_ID 的 .next——所以 dev 用过之后回到生产模式会自动重建。
+# ---- 生产构建是否需要重做（start.sh prod 与 dev-https.sh 是否跑 next build 的唯一开关）----
+# 需要重做的情形（任一命中即重建）：
+#   跑过 dev：Turbopack dev 不清生产构建，而是就地改写 .next 里本属生产构建的产物（路由 manifest、
+#     server 端点……），BUILD_ID 却原样留着——只看 BUILD_ID 与源码新旧会判「新鲜」，next start 随即跑在
+#     被污染的 .next 上（实测直接崩：routesManifest.dataRoutes is not iterable）。判据取 static/development
+#     目录：只有 dev 会建它，next build 开工时清空 .next（保留 cache/），所以它存在就等于构建成功之后跑过 dev
+#   没有完成戳 .next/BUILD_OK：从没构建完，或是旧脚本 / 手工 pnpm build 的产物（没落过戳）
+#   BUILD_ID 比完成戳新：之后又有一次构建动了产物却没走到落戳这一步——BUILD_ID 在类型检查与静态生成之前
+#     就写入，中后段失败或被打断时它会留着且比全部源码新，拿它当「构建成功」会对着半成品起 next start
+#   任一构建输入（web 源码/配置/环境文件、core 源码与其包入口、依赖清单）比完成戳新
 # public/ 不算构建输入：next start 原样直出该目录，且里面有 serwist 的构建产物 sw.js——
-# 把产物当输入，一旦它比 BUILD_ID 晚落盘就会永远判「陈旧」，每次启动都白跑一遍 next build
+# 把产物当输入，一旦它比完成戳晚落盘就会永远判「陈旧」，每次启动都白跑一遍 next build
 web_build_stale() { # $1=仓库根；需要重做返回 0
-  local id="$1/apps/web/.next/BUILD_ID" p hits
-  local -a inputs=()
-  [[ -f "$id" ]] || return 0
+  local web="$1/apps/web" stamp="$1/apps/web/.next/BUILD_OK" p hits
+  local -a inputs=("$web/.next/BUILD_ID")
+  [[ -f "$stamp" ]] || return 0
+  [[ -d "$web/.next/static/development" ]] && return 0
   # 固定输入缺失（被改名 / 删除）即判陈旧：少盯一个输入，比多构建一次危险。
   # core 的 package.json 也是输入——它以 TS 源码被 transpile，main / exports 变了解析结果就变
   for p in apps/web/src apps/web/package.json apps/web/tsconfig.json \
@@ -195,10 +203,17 @@ web_build_stale() { # $1=仓库根；需要重做返回 0
     inputs+=("$1/$p")
   done
   # 通配项（扩展名 / 文件名可能变）不存在就跳过：无命中时字面量路径不存在，自然被筛掉
-  for p in "$1"/apps/web/next.config.* "$1"/apps/web/postcss.config.* "$1"/apps/web/.env*; do
+  for p in "$web"/next.config.* "$web"/postcss.config.* "$web"/.env*; do
     [[ -e "$p" ]] && inputs+=("$p")
   done
-  # 不把 find 的失败当成「没命中」：find 自身出错时「没找到更新的文件」不能被当成「构建是新的」
-  hits="$(find "${inputs[@]}" -newer "$id" -print -quit 2>/dev/null)" || return 0
+  # 不把 find 的失败当成「没命中」：find 自身出错时「没找到更新的文件」不能被当成「构建是新的」。
+  # 不用 GNU find 专有的 -quit：BSD find 遇到它会报错，那等于每次启动都白跑一遍 next build
+  hits="$(find "${inputs[@]}" -newer "$stamp" -print 2>/dev/null)" || return 0
   [[ -n "$hits" ]]
+}
+
+# ---- 执行生产构建，成功后落完成戳（要不要建由调用方先用 web_build_stale 判断）----
+web_build() { # $1=仓库根；成功返回 0，构建失败返回非 0
+  pnpm --dir "$1" --filter @pinglc/web build || return 1
+  touch "$1/apps/web/.next/BUILD_OK"
 }

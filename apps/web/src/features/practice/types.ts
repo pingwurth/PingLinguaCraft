@@ -7,9 +7,12 @@ import type { QuizQuestion } from '@/lib/quiz';
 /** 错题形态（GET /api/materials/[id]/quiz/attempt 的 wrong 元素；材料页测验页签与演练场页共用） */
 export interface WrongDTO {
   id: number;
-  /** 题型，取 lib/quiz 的 zod 契约（同源，schema 改题型时这里跟着报错） */
-  type: QuizQuestion['type'];
-  /** 题目原文，同上取 zod 契约 */
+  /**
+   * 题型。接口原样回传库里的 question_type、不做校验，历史行可能不在 zod 契约的取值里——
+   * 所以是 string 而不是 QuizQuestion['type']（显示走 quizTypeLabel，未知题型原样显示）
+   */
+  type: string;
+  /** 题目原文（合规件据即 zod 契约形态；脏行的题面取值由 quizStem 容错） */
   question: QuizQuestion;
   userAnswer: string | null;
   createdAt: string;

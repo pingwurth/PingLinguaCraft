@@ -19,8 +19,8 @@
 #      只在 lib.sh 的 WEB_PORT 定义（stop.sh / dev-https.sh 的上游端口共用）
 #   5) 「已在运行」带 PID 复用防护（lib.sh 的 service_pid）：机器重启后残留的 PID 文件
 #      指向被系统复用的无关进程时，不再误报跳过——告警、丢弃 PID 文件、照常启动
-#   6) dev 与 prod 共用 apps/web/.next 且互斥：next dev 启动会清掉生产构建，
-#      所以 prod 启动前按「构建是否比源码新」（lib.sh 的 web_build_stale）决定要不要重建
+#   6) dev 与 prod 共用 apps/web/.next 且互斥：Turbopack dev 不清生产构建、而是就地改写其中的产物，
+#      所以 prod 启动前按「构建成功完成、之后没跑过 dev、且比源码新」（lib.sh 的 web_build_stale）决定要不要重建
 #
 # 用法：
 #   ./scripts/start.sh            # 启动全部（engine + web dev）
@@ -130,8 +130,14 @@ start_web() {
   pid="$(service_pid "$RUN_DIR/web.pid" "$WEB_PATTERN" web)"
   if [[ -n "$pid" ]]; then
     running="$(cat "$RUN_DIR/web.mode" 2>/dev/null || true)"
+    # 没有模式记录 = 旧版脚本起的实例（旧版只会起 dev）。此时请求 prod 不能放行：在跑的多半是 dev，
+    # 报「已在运行」并以 0 退出，会让调用方以为已经跑在生产模式——升级仓库后第一次 start.sh prod 正是这种情形
+    if [[ -z "$running" && "$mode" == "prod" ]]; then
+      fail "web 已在运行但记录不到运行模式（PID $pid，多半是旧版脚本起的 dev 服务）——要以 prod 模式运行请先 ./scripts/stop.sh web"
+      return 1
+    fi
     # 换模式不是幂等操作：退出码必须是失败，否则按退出码判断的调用方（脚本 / 验收）
-    # 会以为已经以请求的模式启动。旧版脚本起的服务没有 web.mode，按未知放行（保持幂等）
+    # 会以为已经以请求的模式启动。请求 dev 时放行（保持幂等）
     if [[ -n "$running" && "$running" != "$mode" ]]; then
       fail "web 正以 $running 模式运行（PID $pid），无法再以 $mode 模式启动——请先 ./scripts/stop.sh web"
       return 1
@@ -146,10 +152,10 @@ start_web() {
   fi
   web_port_free || return 1
   if [[ "$mode" == "prod" ]]; then
-    # 判据在 lib.sh 的 web_build_stale（与 dev-https.sh 同源）：dev 启动会清掉生产构建，所以用完 dev 回到 prod 自动重建
+    # 判据与构建都在 lib.sh（与 dev-https.sh 同源）：要不要重建以「上次构建成功完成」的完成戳为准
     if web_build_stale "$ROOT"; then
-      info "生产构建缺失或比源码旧，重新构建（next build，约 20~60 秒）..."
-      pnpm --dir "$ROOT" --filter @pinglc/web build || return 1
+      info "生产构建缺失、比源码旧，或跑过 dev / 上次没构建完，重新构建（next build，约 20~60 秒）..."
+      web_build "$ROOT" || return 1
       # 构建耗时 20~60 秒，期间端口可能被占：spawn 前再探一次——否则 next start 立刻 EADDRINUSE 退出，
       # 而后面的 wait_http 会把占用者当成「已就绪」，脚本以成功退出、用户访问的却是别人的进程
       web_port_free || return 1
