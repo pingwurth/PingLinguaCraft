@@ -10,6 +10,7 @@
  * 三条写入路径（favorites POST/PATCH、analyze）共用。
  */
 
+import { NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import { favoriteCategories } from '@/lib/db/schema';
@@ -29,17 +30,19 @@ export function favoriteSnapshotOf(cue: {
 }
 
 /**
- * 可选 categoryId 归属校验（形态 / 在册 / userId 收窄的单一来源，POST 与 PATCH 共用）
+ * 可选 categoryId 归属校验（形态 / 在册 / userId 收窄的单一来源，三条写入路径——
+ * favorites POST / favorites PATCH / cues analyze——共用）
  * @param categoryId 待验值（readJsonBody 产物，运行时类型未知）
- * @returns 合法（undefined/null 或归属当前用户的在册分类）返回 null，否则返回 400 错误文案
+ * @returns 合法（undefined/null 或归属当前用户的在册分类）返回 null，否则返回 400 响应
  */
-export function invalidCategoryId(categoryId: unknown): string | null {
-  if (!isOptPosInt(categoryId)) return 'categoryId 非法';
+export function invalidCategoryId(categoryId: unknown): NextResponse | null {
+  if (!isOptPosInt(categoryId)) return NextResponse.json({ error: 'categoryId 非法' }, { status: 400 });
   if (categoryId === undefined || categoryId === null) return null;
   const ok = getDb()
     .select({ id: favoriteCategories.id })
     .from(favoriteCategories)
+    // 单用户约定：user_id 全库预留列，现恒为 1（多用户化时在此收窄为会话用户）
     .where(and(eq(favoriteCategories.id, categoryId), eq(favoriteCategories.userId, 1)))
     .get();
-  return ok ? null : '分类不存在';
+  return ok ? null : NextResponse.json({ error: '分类不存在' }, { status: 400 });
 }

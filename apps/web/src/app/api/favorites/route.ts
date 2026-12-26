@@ -74,10 +74,10 @@ export async function POST(request: Request) {
   if (!isReqPosInt(cueId)) {
     return NextResponse.json({ error: '缺少或非法 cueId' }, { status: 400 });
   }
-  // 归类可选：categoryId 形态 / 在册 / userId 收窄单源校验（与 PATCH 共用）——
+  // 归类可选：categoryId 形态 / 在册 / userId 收窄单源校验（与 PATCH / analyze 共用）——
   // 脏 id 此前直撞 FK / 绑定错误变 500，别家分类此前也可挂到本用户收藏上
   const catError = invalidCategoryId(body.categoryId);
-  if (catError) return NextResponse.json({ error: catError }, { status: 400 });
+  if (catError) return catError;
   const db = getDb();
   // 收藏时写快照（原句/译文/出处材料）：cue 消亡后收藏仍可完整展示；
   // 字段清单由 favoriteSnapshotOf 单一来源（与 analyze 收藏路径共用）

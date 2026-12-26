@@ -136,9 +136,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   let mediaPath: string | null = null;
   let peaksPath: string | null = null;
   if (move) {
-    // media/peaks 取自 liveMaterial 行（存在性校验同源，不再二次查询）
-    mediaPath = movePaths?.mediaPath ?? null;
-    peaksPath = movePaths?.peaksPath ?? null;
+    // media/peaks 取自 liveMaterial 行（存在性校验同源，不再二次查询；move 为真时 movePaths 必已赋值）
+    mediaPath = movePaths!.mediaPath;
+    peaksPath = movePaths!.peaksPath;
     const prefix = `${move.from}/${pid}/`;
     const badMedia = (mediaPath && !mediaPath.startsWith(prefix)) || (peaksPath && !peaksPath.startsWith(prefix));
     const badRecording = db
