@@ -50,15 +50,19 @@ pid_matches() { # $1=PID  $2=扩展正则（如 'uvicorn|next|pnpm'）
 # 只在这里定义：start.sh / stop.sh 用它探活与拦截端口占用，dev-https.sh 的上游 next start
 # 必须独占同一个端口——三处各写一份的话，改了一处其余两处会静默错配（探的是 A、起的是 B）
 readonly WEB_PORT=3000
-# engine 端口同理（start.sh / stop.sh 共用）；readonly：source 之后再被赋值会立即报错，而不是悄悄跑偏
+# engine 端口同理（start.sh / stop.sh 共用）；readonly：source 之后再被赋值会立即报错，而不是悄悄跑偏。
+# 只管脚本这一侧：web 应用拨号引擎的地址另有来源（apps/web 的 PINGLC_ENGINE_URL，默认 8765），
+# 改端口要两边一起改
 readonly ENGINE_PORT=8765
 
-# ---- 服务进程特征（start.sh / stop.sh 共用的单一来源；扩展正则，锚定防子串误命中）----
+# ---- 服务进程特征（start.sh / stop.sh / dev-https.sh 共用的单一来源；扩展正则，锚定防子串误命中）----
 # pnpm 分支两端锚定：命令词 (^|/| )pnpm（可带 .cjs/.js 后缀，覆盖 node 包装形态——
 # 终端直起 pnpm dev 时组长 cmdline 不含 @pinglc/web，靠的就是这一支）+ dev 须独立词
-# ( dev( |$))——bash -c 'pnpm dev'、'pnpm --filter @pinglc/web dev' 命中，误命中样本排除
+# ( dev( |$))——bash -c 'pnpm dev'、'pnpm --filter @pinglc/web dev' 命中，误命中样本排除。
+# next start 是生产形态：start.sh prod 的组长与 dev-https.sh 的上游都是 pnpm exec 拉起的 next start，
+# 后者命令行里没有 @pinglc/web——各脚本自留一份特征的话，端口占用提示与回收判定会认不出它
 ENGINE_PATTERN='uvicorn|(^|/)uv( |$)'
-WEB_PATTERN='next-server|next dev|@pinglc/web|(^|/| )pnpm(\.cjs|\.js)?( |$)(.* )?dev( |$)'
+WEB_PATTERN='next-server|next dev|next start|@pinglc/web|(^|/| )pnpm(\.cjs|\.js)?( |$)(.* )?dev( |$)'
 
 # ---- 取服务的有效 PID：PID 文件在、进程存活、且命令行命中本服务特征才输出 PID ----
 # alive_pid 只做 kill -0 探活：机器重启后 PID 文件残留、PID 又被系统分给别的进程时，

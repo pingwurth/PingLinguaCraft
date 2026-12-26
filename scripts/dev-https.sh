@@ -32,10 +32,14 @@ if ! [[ "$PORT" =~ ^[0-9]{1,5}$ ]] || (( 10#$PORT < 1 || 10#$PORT > 65535 )); th
   exit 1
 fi
 PORT=$((10#$PORT))
-# 特权端口（<1024）非 root 绑不了：放过去要到构建与上游都跑完之后才由 https-proxy.mjs 报 EACCES
+# 特权端口（<1024）通常非 root 绑不了：放过去要到构建与上游都跑完之后才由 https-proxy.mjs 报 EACCES。
+# 不按 EUID 一刀切——系统开了 ip_unprivileged_port_start=0 或给了 CAP_NET_BIND_SERVICE 时普通用户也能绑，
+# 所以直接按反代的方式（0.0.0.0）试绑一次，绑不上才拦
 if (( PORT < 1024 )) && (( EUID != 0 )); then
-  echo "代理端口 $PORT 是特权端口（<1024），非 root 无法监听。请换一个端口：$0 <代理端口>（默认 3443）" >&2
-  exit 1
+  if ! node -e "const s=require('node:net').createServer();s.once('error',()=>process.exit(1));s.listen(process.argv[1],'0.0.0.0',()=>s.close(()=>process.exit(0)))" "$PORT" 2>/dev/null; then
+    echo "代理端口 $PORT 当前用户无法监听（无权绑定特权端口，或已被其他用户的进程占用）。请换一个端口：$0 <代理端口>（默认 3443）" >&2
+    exit 1
+  fi
 fi
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CERT_DIR="$ROOT/certs"
@@ -43,9 +47,6 @@ RUN_DIR="$HOME/.pinglc/run"
 source "$ROOT/scripts/lib.sh"
 mkdir -p "$RUN_DIR"
 UPSTREAM_PORT="$WEB_PORT"             # 上游 next start 的端口：取 lib.sh 的 WEB_PORT（须与 start.sh / stop.sh 同源）
-# 上游组长的命令行特征（pnpm exec next start …）：lib.sh 的 WEB_PATTERN 只认 dev / @pinglc/web 形态，
-# 匹配不到本脚本的上游——存活判定要带命令行校验，得有专属判据
-UPSTREAM_PATTERN='(^|/| )pnpm(\.cjs|\.js)?( |$)(.* )?next start( |$)'
 UPSTREAM="http://127.0.0.1:$UPSTREAM_PORT"
 
 # 代理端口必须空闲：被占时 TLS 反代要到构建、拉起上游之后才因 EADDRINUSE 暴露，白等一轮构建。
@@ -133,12 +134,15 @@ echo "启动上游 next start（127.0.0.1:$UPSTREAM_PORT）..."
 # 触发 EXIT trap——若 trap 注册太晚（spawn_group 的 3s 检测误报失败后脚本已退），
 # 已拉起的 next start 会成为孤儿进程占住上游端口
 UPSTREAM_PID_FILE="$RUN_DIR/dev-https-upstream.pid"
+# 上游进程（本脚本拉起的 next start）的 PID：PID 文件在、进程存活、且命令行命中 lib.sh 的 WEB_PATTERN
+# （含 next start 形态）才输出。keep=1：判不上也不删 PID 文件——上游若还活着却因特征不匹配被放过，
+# 这个文件是事后找到它的唯一线索
+upstream_pid() { service_pid "$UPSTREAM_PID_FILE" "$WEB_PATTERN" upstream 1; }
 cleanup() {
   local pid
-  # 回收前校验命令行，判据与下方就绪后的存活校验同源：PID 被系统复用给无关进程时，只做 kill -0 的
-  # alive_pid 会把它当成上游，整组误杀。keep=1：不删 PID 文件——上游若还活着却因特征不匹配被放过，
-  # 这个文件是事后找到它的唯一线索
-  pid="$(service_pid "$UPSTREAM_PID_FILE" "$UPSTREAM_PATTERN" upstream 1)"
+  # 真正执行 kill 的是这里，所以必须带命令行校验：PID 被系统复用给无关进程时，只做 kill -0 的
+  # alive_pid 会把它当成上游，整组误杀
+  pid="$(upstream_pid)"
   if [[ -n "$pid" ]]; then
     kill_group "$pid" || true
     rm -f "$UPSTREAM_PID_FILE"
@@ -156,10 +160,9 @@ if ! wait_http "$UPSTREAM" 60; then
   exit 1
 fi
 # wait_http 只证明「有人应答」：spawn 之后端口若被抢占，应答的可能是占用者而上游已退出——以自身进程
-# 存活为准。判定走 service_pid（带命令行校验，lib.sh 头部的统一口径），与 EXIT trap 的回收同一判据：
-# PID 被系统复用给无关进程时，只做 kill -0 的 alive_pid 会把它当成上游还活着。判不上时丢弃 PID 文件，
-# trap 据此不再去杀那个进程组
-if [[ -z "$(service_pid "$UPSTREAM_PID_FILE" "$UPSTREAM_PATTERN" upstream)" ]]; then
+# 存活为准（upstream_pid，与 EXIT trap 的回收同一判据）：PID 被系统复用给无关进程时，
+# 只做 kill -0 的 alive_pid 会把它当成上游还活着
+if [[ -z "$(upstream_pid)" ]]; then
   echo "上游进程不在了，就绪探测应答的可能是占用 $UPSTREAM_PORT 的其他进程，最近日志：" >&2
   tail -n 20 "$RUN_DIR/dev-https-upstream.log" >&2 || true
   exit 1

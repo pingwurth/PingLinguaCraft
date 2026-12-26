@@ -12,10 +12,9 @@
  *   只导出写方法的路由返回 405，同样会触发编译
  * - GET 自带业务副作用的处理器不预热（SIDE_EFFECT_ROUTES）：留给用户真正用到时再编译
  *
- * 结果口径：2xx / 400 / 404 / 405 算预热成功；引擎等上游不可达的 502 也算（处理器已经执行，
- * 即已编译，只是依赖的服务没起——单独计数提示，不算失败）；其余状态码或没拿到响应算失败
- * （逐条打印，退出码 1）——真 500 不能被「预期结果」掩盖。整轮全是 502 同样算失败：
- * 那说明在端口上答话的根本不是 dev 服务。
+ * 结果口径（单条）：2xx / 400 / 404 / 405 算预热成功；502 也算（处理器已经执行，即已编译——多为引擎等
+ * 上游不可达，单独计数提示）；其余状态码或没拿到响应算失败。整轮的成败与退出码由 summarize 汇总：
+ * 真 500 不能被「预期结果」掩盖；整轮全是 502 同样算失败——那说明在端口上答话的根本不是 dev 服务。
  *
  * 用法：node apps/web/scripts/dev-warmup.mjs [--base <url>] [--list]
  *   --base  被预热的服务地址（默认 http://localhost:3000）
@@ -42,9 +41,10 @@ const PLACEHOLDER = '0';
  * /api/jobs* 调 recoverStaleJobs（把中断的 STT/TTS 等管线续跑），/api/favorites 与
  * /api/word-books/[id] 调 healStale*（悬空 pending 落 failed，同样可能触发续跑）。
  * 原设计是「有人轮询任务时才恢复」；预热若打这里，等于每次启动 dev 都在无人操作时恢复重任务。
- * 动态段随 PLACEHOLDER 派生：占位值一改这里跟着变，否则清单静默失配，预热又会打回这些处理器
+ * 动态段随 PLACEHOLDER 派生：占位值一改这里跟着变，否则清单静默失配，预热又会打回这些处理器。
+ * 导出仅供单测核对「与源码一一对应」（两个方向都不许漂移）
  */
-const SIDE_EFFECT_ROUTES = new Set([
+export const SIDE_EFFECT_ROUTES = new Set([
   '/api/jobs',
   `/api/jobs/${PLACEHOLDER}`,
   '/api/favorites',
@@ -54,13 +54,13 @@ const SIDE_EFFECT_ROUTES = new Set([
 /** 预热时预期会被拒绝的状态码：占位参数（400/404）与仅写方法路由（405）——编译照常发生，无副作用 */
 const isExpectedReject = (status) => status === 400 || status === 404 || status === 405;
 /**
- * 引擎不可达（处理器已经执行，说明编译完成，只是引擎没起）：只起 web 不起引擎时
- * /api/engine/tts-voices 回 502（引擎代理的统一错误出口 engineErrorResponse 固定用 502）。
- * 不算预热失败，单独计数提示。只认 502——仓库里没有路由回 503，放宽的话，端口上答话的
- * 若不是本项目服务（残留进程 / 别的反代对一切回 503），预热会把真失败报成「全部成功」
+ * 回 502：处理器已经执行（说明编译完成），多为引擎等上游不可达——仓库里引擎代理的统一错误出口
+ * engineErrorResponse 固定用 502。不算预热失败，单独计数提示。
+ * 只认 502——仓库里没有路由回 503，放宽的话，端口上答话的若不是本项目服务（残留进程 / 别的反代对一切回 503），
+ * 预热会把真失败报成「全部成功」
  */
 const isUpstreamDown = (status) => status === 502;
-/** 视为预热成功：2xx、预期拒绝或上游不可达（决定退出码，进而决定 start.sh 是否打印预热失败告警） */
+/** 单条路由是否算预热成功：2xx、预期拒绝或 502（整轮的成败另见 summarize） */
 export const isWarmOk = (status) =>
   status !== null && ((status >= 200 && status < 300) || isExpectedReject(status) || isUpstreamDown(status));
 
@@ -172,7 +172,7 @@ export async function warm(baseUrl, routes, deadlineMs, concurrency) {
  * 汇总预热结果，决定哪些算失败（进而决定退出码）
  * @param {WarmResult[]} results warm() 的返回值
  * @returns {{ failed: WarmResult[], expected: number, upstreamDown: WarmResult[] }}
- *   failed 算失败的路由；expected 占位参数 / 仅写方法的预期响应条数；upstreamDown 上游不可达（502）的路由
+ *   failed 算失败的路由（决定退出码）；expected 占位参数 / 仅写方法的预期响应条数；upstreamDown 回 502 的路由
  */
 export function summarize(results) {
   // 「全部 502」不算上游不可达而算失败：只起 web 不起引擎时只有个别引擎代理路由回 502；
@@ -242,7 +242,7 @@ async function main() {
       `${results.length - failed.length}/${results.length} 成功，耗时 ${((Date.now() - started) / 1000).toFixed(1)}s` +
       (expected > 0 ? `；其中占位参数 / 仅写方法路由的预期响应 ${expected} 条` : '') +
       (upstreamDown.length > 0
-        ? `；引擎等上游不可达 ${upstreamDown.length} 条（${upstreamDown.map((r) => r.route).join(' ')}；已编译，依赖的服务没起）`
+        ? `；回 502 的 ${upstreamDown.length} 条（${upstreamDown.map((r) => r.route).join(' ')}；已编译，多为引擎等上游不可达）`
         : '') +
       (skipped.length > 0 ? `；不预热 ${skipped.length} 条（GET 带业务副作用：${skipped.join(' ')}）` : '')
   );

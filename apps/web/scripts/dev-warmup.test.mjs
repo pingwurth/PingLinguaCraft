@@ -11,7 +11,15 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { isWarmOk, listRouteFiles, splitBySideEffect, summarize, toRoutes, warm } from './dev-warmup.mjs';
+import {
+  SIDE_EFFECT_ROUTES,
+  isWarmOk,
+  listRouteFiles,
+  splitBySideEffect,
+  summarize,
+  toRoutes,
+  warm,
+} from './dev-warmup.mjs';
 
 test('根页面映射为 /', () => {
   assert.deepEqual(toRoutes(['page.tsx']), ['/']);
@@ -72,10 +80,16 @@ test('硬约束守门：源码里调用任务恢复 / 悬空自愈的处理器�
   const healRoutes = handlersCalling('healStale');
   assert.ok(recoverRoutes.length > 0, '源码里应能找到调用 recoverStaleJobs 的处理器（找不到说明探测器失效了）');
   assert.ok(healRoutes.length > 0, '源码里应能找到调用 healStale* 的处理器（找不到说明探测器失效了）');
-  const sideEffectRoutes = [...recoverRoutes, ...healRoutes];
+  const sideEffectRoutes = [...new Set([...recoverRoutes, ...healRoutes])];
   const { targets, skipped } = splitBySideEffect(sideEffectRoutes);
   assert.deepEqual(targets, [], '这些处理器不能进预热清单');
   assert.deepEqual([...skipped].sort(), [...sideEffectRoutes].sort());
+  // 反方向同样不许漂移：清单里留着一条已不再触发自愈的路由，它就永远不预热、首访一直慢，而且没有任何报错
+  assert.deepEqual(
+    [...SIDE_EFFECT_ROUTES].sort(),
+    [...sideEffectRoutes].sort(),
+    '不预热清单与源码不一致（新增 / 删除 / 改路径后要同步 SIDE_EFFECT_ROUTES）'
+  );
 });
 
 test('splitBySideEffect：任务恢复 / 悬空自愈的触发点不进预热清单，组内保持顺序', () => {
