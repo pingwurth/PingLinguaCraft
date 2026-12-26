@@ -24,25 +24,28 @@ set -euo pipefail
 
 # 端口与路径
 PORT="${1:-3443}"
-UPSTREAM="http://127.0.0.1:3000"
+UPSTREAM_PORT=3000                     # 上游 next start 的端口（dev-https 需要它独占）
+UPSTREAM="http://127.0.0.1:$UPSTREAM_PORT"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CERT_DIR="$ROOT/certs"
 RUN_DIR="$HOME/.pinglc/run"
 source "$ROOT/scripts/lib.sh"
 mkdir -p "$RUN_DIR"
 
-# 3000 必须空闲（dev-https 让 next start 独占它）。已被占用时 next start 会立刻 EADDRINUSE 退出，
+# 上游端口必须空闲。已被占用时 next start 会立刻 EADDRINUSE 退出，
 # 而 wait_http 会把占用者误当上游「就绪」，手机流量被静默转发到别人的进程上。
 # 探两次：入口先拦——不必先走 mkcert 的授权提示与证书改写，也不在活跃的 next 服务脚下跑
 # next build（它会清写 .next：占用者是 dev 或另一份 next start 时等于改写其正在用的产物）；
 # 构建耗时 20~60 秒，期间端口可能被占，spawn 之前再探一次
-require_port_3000_free() {
-  if [[ -n "$(port_pid 3000)" ]]; then
-    echo "端口 3000 已被占用（可能是 ./scripts/start.sh 的 dev 服务在跑）。dev-https 需要 next start 独占 3000，请先停掉占用者（./scripts/stop.sh）再试。" >&2
+require_upstream_port_free() {
+  local holder
+  holder="$(port_pid "$UPSTREAM_PORT")"
+  if [[ -n "$holder" ]]; then
+    echo "端口 $UPSTREAM_PORT 已被 $(pid_desc "$holder") 占用（可能是 ./scripts/start.sh 的 dev 服务在跑）。dev-https 需要 next start 独占 $UPSTREAM_PORT，请先停掉占用者（./scripts/stop.sh）再试。" >&2
     exit 1
   fi
 }
-require_port_3000_free
+require_upstream_port_free
 
 # 探测局域网 IPv4：优先常见局域网网段（192.168./10.），172 私有网段兜底时排除
 # docker0 默认的 172.17（多网卡机器首个地址常是它，签给它手机必然连不上）；
@@ -86,7 +89,7 @@ if web_build_stale "$ROOT"; then
 fi
 
 # 构建期间端口可能被占：spawn 前再探一次
-require_port_3000_free
+require_upstream_port_free
 # 后台启动上游 next start（HTTP 仅回环）：lib.sh 的 spawn_group（与 start.sh 共用），
 # 退出/中断时按进程组整体回收——只 kill 包装进程会留下 next-server 孙进程占着 3000
 echo "启动上游 next start（127.0.0.1:3000）..."
@@ -104,7 +107,7 @@ cleanup() {
 }
 trap cleanup EXIT
 spawn_group "$UPSTREAM_PID_FILE" "$RUN_DIR/dev-https-upstream.log" \
-  pnpm exec next start -H 127.0.0.1 -p 3000
+  pnpm exec next start -H 127.0.0.1 -p "$UPSTREAM_PORT"
 
 # 等上游就绪再启动代理：next start 刚拉起尚未监听时，手机第一波请求会全部 502
 echo "等待上游就绪（最长 60s）..."
