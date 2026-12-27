@@ -73,6 +73,8 @@ OK_STATUSES="complete completed"
 # ocr 的会话存储目录（ocr 帮助文档写明的固定位置，可按上面的环境变量覆盖）：
 # --staged 清理会话时，用它找该会话留下的空目录。目录里找不到只会提示、不会误删别的东西
 SESSIONS_DIR="${OCR_SESSIONS_DIR:-$HOME/.opencodereview/sessions}"
+# 去掉结尾的斜杠：下面靠「所在目录 != 存储根目录」保护根目录不被 rmdir，带着尾斜杠这个比较永远对不上
+while [[ "$SESSIONS_DIR" != / && "$SESSIONS_DIR" == */ ]]; do SESSIONS_DIR="${SESSIONS_DIR%/}"; done
 # 钩子环境变量剥离清单（单一来源）：pre-commit 会导出 GIT_DIR / GIT_INDEX_FILE / GIT_WORK_TREE，
 # 它们优先级高于 git -C，ocr 又会校验「能否复现当前 Git 视图」——凡调快照仓库的 git 与
 # ocr 本体一律套这层包装；对用户仓库的调用（archive / checkout-index / diff）不套
@@ -336,17 +338,23 @@ if IFS='|' read -r session_id session_status _ <<<"$(python3 -c 'import json,sys
   # 所以先把它建回来（空目录即可）再导出、导完收掉；不带 --repo 按当前目录找，永远找不到
   if [[ "$mode" == "staged" ]]; then
     manual_export="mkdir -p '$snap_dir' && ocr session export --repo '$snap_dir' '$session_id' -o '/tmp/$session_id.html'; rmdir '$snap_dir'"
+    # 删除这个会话的命令（会话留在那儿的时候给用户）。只按 id：实测可用，ocr 跨仓库查找会话。
+    # --staged 的会话挂在一次性快照仓库名下，ocr session list 看不到它，不自己删就一直留着
+    manual_rm="ocr session rm --yes '$session_id'"
+    # 这个会话的存储位置（ocr 按仓库路径转写目录名，不去猜它）：删完会话后好把它留下的目录收掉。
+    # 只有 --staged 要删会话，别的模式不找。会话 id 是 UUID，正常只有一个匹配；同名的不止一个时不猜是哪个
+    session_files="$(find "$SESSIONS_DIR" -type f -name "$session_id.jsonl" 2>/dev/null || true)"
+    session_file="$session_files"
+    [[ "$session_file" != *$'\n'* ]] || session_file=""
+    # 归档没成时会话也就不会清理（见下）：除了导出命令，把删除命令也一并给出，别让它在后台悄悄堆积
+    kept="；审查会话已保留——要报告可手动导出：$manual_export；不需要了就删：$manual_rm"
   else
     manual_export="ocr session export '$session_id' -o '/tmp/$session_id.html'"
+    manual_rm="" session_files="" session_file=""
+    kept="，可手动导出：$manual_export"
   fi
-  # 这个会话的存储位置（ocr 按仓库路径转写目录名，不去猜它）：删完会话后好把它留下的目录收掉。
-  # 会话 id 是 UUID，正常只有一个匹配；同名的不止一个时不猜是哪个
-  session_files="$(find "$SESSIONS_DIR" -type f -name "$session_id.jsonl" 2>/dev/null || true)"
-  session_file="$session_files"
-  [[ "$session_file" != *$'\n'* ]] || session_file=""
   if ! mkdir -p "$ARCHIVE_DIR" 2>/dev/null; then
-    # 归档没成，--staged 的会话也就不会清理（见下）：把导出命令一并给出，别让它在后台悄悄堆积
-    warn "归档目录不可创建（$ARCHIVE_DIR），跳过归档（不影响审查结论），可手动导出：$manual_export"
+    warn "归档目录不可创建（$ARCHIVE_DIR），跳过归档（不影响审查结论）$kept"
   else
     # 文件名带 PID 防同秒碰撞（批量提交时两次审查落在同一秒会互相截断）
     archive_path="$ARCHIVE_DIR/$(date +%Y%m%d-%H%M%S)-$$${archive_tag}.html"
@@ -384,18 +392,18 @@ if IFS='|' read -r session_id session_status _ <<<"$(python3 -c 'import json,sys
             fi
           fi
         else
-          # 手动清理的提示只按 id（实测可用：ocr 跨仓库查找会话）——那时快照目录已随脚本退出被删，带 --repo 反而要求它存在
-          warn "审查会话 $session_id 未能删除（不影响审查结论），可手动清理：ocr session rm --yes '$session_id'"
+          # 那时快照目录已随脚本退出被删，手动命令带 --repo 反而要求它存在——所以只按 id
+          warn "审查会话 $session_id 未能删除（不影响审查结论），可手动清理：$manual_rm"
         fi
       elif [[ "$mode" == "staged" ]]; then
         # 会话没有完整结束（中断 / 部分完成）：留着排查、续跑——但得说出来，否则又是一个悄悄留下的目录。
         # 看完记得删，不然每次中断都会多留一个
-        warn "审查会话没有完整结束（status=${session_status:-未知}），已保留${session_file:+在 $(dirname "$session_file")}，报告照常归档；排查完可删：ocr session rm --yes '$session_id'"
+        warn "审查会话没有完整结束（status=${session_status:-未知}），已保留${session_file:+在 $(dirname "$session_file")}，报告照常归档；排查完可删：$manual_rm"
       fi
     else
       rm -f "$archive_path"
       archive_path=""
-      warn "HTML 报告归档失败（不影响审查结论），可手动导出：$manual_export"
+      warn "HTML 报告归档失败（不影响审查结论）$kept"
     fi
   fi
 fi
