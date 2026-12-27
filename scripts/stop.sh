@@ -11,7 +11,8 @@
 #   3) PID 文件丢失但端口仍被占用时，回退按端口探测 PID：监听者所在进程组的组长命中
 #      本服务特征才整组终止，否则只杀监听者单进程（防波及终端会话）
 #   4) 确认 web 已经不在（停掉了、或本来就不在运行）后，连运行模式记录（web.mode）一并清除：
-#      它只描述「正在跑的服务是什么模式」。停不掉（强杀后仍存活）时保留
+#      它只描述「正在跑的服务是什么模式」。停不掉（强杀后仍存活）时保留；PID 文件指向的进程
+#      还活着、只是不像本服务时（疑似 PID 复用或特征漂移）说不准本服务在不在，也不动
 #   5) 停全部（不带参数）时两个服务逐个尝试：一个停不掉不耽误停另一个，最后统一以非零退出
 #      并打一行 [失败] 汇总；只停单个服务时，停不掉就直接以非零退出
 #
@@ -29,17 +30,21 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 info() { printf '\033[1;34m[停止]\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m[已停止]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[未运行]\033[0m %s\n' "$*"; }
-# 停全部时的收尾汇总（有服务没停掉才打）：与 start.sh 的 fail 同名同义——红字 [失败]、走 stderr
+# 没停掉（强杀后仍存活 / 等不到退出）与停全部时的收尾汇总都用它：与 start.sh 的 fail 同名同义——
+# 红字 [失败]、走 stderr，和「这一步没在跑」的 [未运行] 一眼分得开
 fail() { printf '\033[1;31m[失败]\033[0m %s\n' "$*" >&2; }
 
 # ---- 进程是否已经不在：kill -0 失败，或只剩僵尸（已退出、等父进程回收）----
 is_gone() { # $1=PID
-  ! kill -0 "$1" 2>/dev/null || [[ "$(ps -o stat= -p "$1" 2>/dev/null)" == Z* ]]
+  ! kill -0 "$1" 2>/dev/null || [[ "$(ps -o stat= -p "$1" 2>/dev/null | tr -d '[:space:]' || true)" == Z* ]]
 }
 
 # ---- 停止单个服务：$1=服务名 $2=端口 $3=进程特征正则（组杀前校验用）----
 stop_one() {
-  local name="$1" port="$2" pattern="$3" pid
+  local name="$1" port="$2" pattern="$3" pid was_alive=""
+  # 先记下 PID 文件指向的进程是否还活着：它活着、只是命令行不像本服务时（疑似 PID 复用，或特征漂移），
+  # service_pid 会告警并丢弃该文件、按「未运行」继续——那种情况下说不准本服务在不在，模式记录就不能清
+  [[ -z "$(alive_pid "$RUN_DIR/$name.pid" 1)" ]] || was_alive=1
   # service_pid 已含 PID 复用防护：命令行不匹配本服务则告警、丢弃 PID 文件、按未运行处理
   pid="$(service_pid "$RUN_DIR/$name.pid" "$pattern" "$name")"
   if [[ -n "$pid" ]]; then
@@ -47,7 +52,7 @@ stop_one() {
     if kill_group "$pid"; then
       ok "$name"
     else
-      info "$name 强杀后仍存活，请手动检查：ps -o pgid= -p $pid"
+      fail "$name 强杀后仍存活，请手动检查：ps -o pgid= -p $pid"
       return 1
     fi
     rm -f "$RUN_DIR/$name.pid"
@@ -67,7 +72,8 @@ stop_one() {
   if [[ -n "$holder" ]]; then
     if ! pid_matches "$holder" "$pattern"; then
       warn "端口 $port 被 PID $holder 占用但特征不匹配（非本脚本管理的服务），不动它——请自行确认后处理"
-      forget_mode "$RUN_DIR/$name.mode"   # 占用者不是本服务：本服务确实不在
+      # 占用者不是本服务。本服务在不在还得看 PID 文件指向的进程（见上）：还活着就说不准，模式记录不动
+      [[ -n "$was_alive" ]] || forget_mode "$RUN_DIR/$name.mode"
       return 0
     fi
     leader="$(pgid_of "$holder")"
@@ -79,7 +85,7 @@ stop_one() {
         ok "$name（按端口清理 PID $holder）"
         forget_mode "$RUN_DIR/$name.mode"
       else
-        warn "PID $holder 强杀后仍存活，请手动检查"
+        fail "PID $holder 强杀后仍存活，请手动检查：ps -o pgid= -p $holder"
         return 1
       fi
     else
@@ -95,7 +101,7 @@ stop_one() {
       done
       if ! is_gone "$holder"; then
         # 没停掉（不可中断 / 无权限）：不能报「已停止」，模式记录也得留着——服务其实还在
-        warn "PID $holder 未退出，模式记录已保留——请手动检查：ps -o pid,stat,cmd -p $holder"
+        fail "PID $holder 未退出，模式记录已保留——请手动检查：ps -o pid,stat,cmd -p $holder"
         return 1
       fi
       ok "$name（单进程清理 PID $holder；其子进程请用 ps --ppid $holder 确认）"
@@ -105,7 +111,11 @@ stop_one() {
   fi
 
   warn "$name（本机无运行实例）"
-  forget_mode "$RUN_DIR/$name.mode"
+  if [[ -z "$was_alive" ]]; then
+    forget_mode "$RUN_DIR/$name.mode"
+  else
+    warn "PID 文件指向的进程还活着但不像本服务，说不准本服务在不在——运行模式记录没动"
+  fi
 }
 
 # ---- 查看运行状态 ----

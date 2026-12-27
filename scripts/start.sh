@@ -53,25 +53,31 @@ fail() { printf '\033[1;31m[失败]\033[0m %s\n' "$*" >&2; }
 
 # ---- 以独立进程组后台启动：lib.sh 的 spawn_group（与 dev-https.sh 共用同一实现）----
 
-# ---- 启动失败回收：按进程组终止刚拉起的进程，确认已停后清理 PID 文件与模式记录 ----
-cleanup_failed_spawn() { # $1=服务名
-  local pidfile="$RUN_DIR/$1.pid" pid
-  pid="$(alive_pid "$pidfile")"
-  if [[ -z "$pid" ]]; then
-    # 进程已经不在（如启动即退出）：模式记录随服务一起清，留着的话它描述的是一个并不在跑的服务
+# ---- 启动失败回收：按进程组终止刚拉起的进程，确认整组都不在后才清理 PID 文件与模式记录 ----
+# $2 是拉起时留下的组长 PID：服务进程一退出，alive_pid 就会顺手删掉 PID 文件，之后就不知道该回收、
+# 该核对哪一组了。spawn_group 以 setsid 拉起服务，组长 PID 就是进程组号；它是本次启动刚拿到的，
+# 也没有「PID 文件是上次留下的、PID 已被复用」的问题
+cleanup_failed_spawn() { # $1=服务名  $2=组长 PID  $3=进程特征正则
+  local pidfile="$RUN_DIR/$1.pid" pid="$2"
+  if [[ ! "$pid" =~ ^[1-9][0-9]*$ ]] || ! group_alive "$pid"; then
+    # 整组都已经不在（如启动即退出）：PID 文件与模式记录随服务一起清，留着的话它们描述的是一个并不在跑的服务
+    rm -f "$pidfile"
     forget_mode "$RUN_DIR/$1.mode"
     return 0
   fi
   info "$1 健康检查失败，回收已拉起的进程组（PID $pid）..."
-  # kill_group 取不到 PGID 也会返回失败——进程在上面那次检查之后自己退了（崩溃过程中并不少见），
-  # 所以失败后按进程是否还在复核一次，不能据此报「仍存活」
-  if kill_group "$pid" || [[ -z "$(alive_pid "$pidfile")" ]]; then
-    # 整组确认已退出才动这两个文件
+  # 组长还活着时走 lib.sh 的 kill_group（TERM → 最长 10 秒 → KILL）；组长已经先退、组里只剩子 / 孙进程时，
+  # 它查不到进程组号、什么都不做就返回失败——这时按进程组号直接补一轮 KILL，动手前先确认组里确实
+  # 还有命令行像本服务的进程
+  kill_group "$pid" || { group_has_match "$pid" "$3" && kill -KILL -- "-$pid" 2>/dev/null || true; }
+  # KILL 是异步的：给正在退出的进程一点时间，再以「整组已经没有成员」为准
+  if group_alive "$pid"; then sleep 1; fi
+  if ! group_alive "$pid"; then
     rm -f "$pidfile"
     forget_mode "$RUN_DIR/$1.mode"
   else
-    # 强杀后仍在：服务其实没停掉——PID 文件与模式记录都留着，start.sh / stop.sh 还要靠它们认出它
-    alert "$1 的进程组强杀后仍存活，请手动检查：ps -o pgid= -p $pid（PID 文件与模式记录已保留）"
+    # 强杀后仍在：服务其实没停掉——说不准它停没停，运行模式记录就不清，start.sh / stop.sh 还要靠它认出它
+    alert "$1 的进程组强杀后仍存活，请手动检查：ps -eo pid,pgid,stat,cmd | awk '\$2==$pid'（未确认已停，运行模式记录不清）"
   fi
 }
 
@@ -88,7 +94,7 @@ report_wait_failure() { # $1=服务名  $2=最长等待秒数  $3=wait_service �
 
 # ---- 启动 AI 引擎 ----
 start_engine() {
-  local pid rc
+  local pid rc spawned
   pid="$(service_pid "$RUN_DIR/engine.pid" "$ENGINE_PATTERN" engine)"
   if [[ -n "$pid" ]]; then
     warn "engine 已在运行（PID $pid），日志 $RUN_DIR/engine.log"
@@ -108,6 +114,8 @@ start_engine() {
   spawn_group "$RUN_DIR/engine.pid" "$RUN_DIR/engine.log" \
     uv run --directory "$ROOT/services/ai-engine" \
     uvicorn app.main:app --host 127.0.0.1 --port "$ENGINE_PORT" || return 1
+  # 留底组长 PID（= 进程组号）：启动失败回收要靠它核对整组，进程退出后 PID 文件就没了
+  spawned="$(tr -d '[:space:]' < "$RUN_DIR/engine.pid")"
   if [[ "${SKIP_WAIT:-0}" == "1" ]]; then
     info "engine 后台拉起（跳过等待）"
     return 0
@@ -116,7 +124,7 @@ start_engine() {
   wait_service "http://127.0.0.1:$ENGINE_PORT/health" "$RUN_DIR/engine.pid" 90 || rc=$?
   if (( rc != 0 )); then
     report_wait_failure engine 90 "$rc"
-    cleanup_failed_spawn engine
+    cleanup_failed_spawn engine "$spawned" "$ENGINE_PATTERN"
     return 1
   fi
   ok "engine 已就绪: http://127.0.0.1:$ENGINE_PORT/health"
@@ -146,7 +154,7 @@ web_port_free() {
 # ---- 启动 Web 应用 ----
 # $1=运行模式：dev（默认）| prod；两种模式互斥占用同一端口与 .next
 start_web() {
-  local mode="${1:-dev}" pid running rc
+  local mode="${1:-dev}" pid running rc spawned
   if [[ "$mode" != "dev" && "$mode" != "prod" ]]; then
     echo "用法: $0 [all|engine|web|prod]（web 后可跟 dev|prod）" >&2
     return 2
@@ -194,6 +202,8 @@ start_web() {
     spawn_group "$RUN_DIR/web.pid" "$RUN_DIR/web.log" \
       env "PORT=$WEB_PORT" pnpm --dir "$ROOT" --filter @pinglc/web dev || return 1
   fi
+  # 留底组长 PID（= 进程组号）：启动失败回收要靠它核对整组，进程退出后 PID 文件就没了
+  spawned="$(tr -d '[:space:]' < "$RUN_DIR/web.pid")"
   echo "$mode" > "$RUN_DIR/web.mode"
   if [[ "${SKIP_WAIT:-0}" == "1" ]]; then
     info "web 后台拉起（跳过等待）"
@@ -209,7 +219,7 @@ start_web() {
       holder="$(port_pid "$WEB_PORT")"
       [[ -n "$holder" ]] && hint "端口 $WEB_PORT 当前由 $(pid_desc "$holder") 占用"
     fi
-    cleanup_failed_spawn web
+    cleanup_failed_spawn web "$spawned" "$WEB_PATTERN"
     return 1
   fi
   # 端口应答只证明「有人应答」：spawn 之后端口若被抢占，应答的可能是占用者——以自身进程存活为准。
