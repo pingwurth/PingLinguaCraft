@@ -16,10 +16,19 @@
 #   LAN_IP=192.168.x.x   ./scripts/dev-https.sh   # 多网卡机器显式指定局域网 IP
 # 前置：
 #   1) 安装 mkcert（deepin/Debian: sudo apt install mkcert 或 brew install mkcert）
-#   2) 运行 mkcert -install（本机信任）
+#   2) 运行 mkcert -install（装进系统信任库与 NSS 库；脚本每次运行也会再执行一次）。
+#      手机信任不受影响；本机桌面 Chrome 可能仍不认，见下面「桌面 Chrome 不认证书」
 #   3) 手机端：访问 http://mkcert 下载根证书并安装（或在电脑上 mkcert -CAROOT
 #      找到 rootCA.pem 传给手机安装），iOS 需在 设置→通用→关于本机→证书信任设置
 #      里手动开启完全信任
+#
+# 桌面 Chrome 不认证书（打开 https 地址报 ERR_CERT_AUTHORITY_INVALID；2026-12-27 本机实测）：
+#   原因是 NSS 版本错位，不是证书没装成功。mkcert -install 写 NSS 库用的是 PATH 里的 certutil
+#   （本机是 anaconda 的，NSS 3.117），而 Chrome 加载的是系统 libnss3（本机 3.105），旧版读不出
+#   新版写进库的信任；与 NSS 库在 ~/.pki/nssdb 还是 ~/.local/share/pki/nssdb 无关，挪库没用。
+#   处置：sudo apt install libnss3 把系统 NSS 升到不低于 certutil 的版本（软件源里是 3.126；
+#   实测 Chrome 加载 3.126 即认），重启 Chrome 即可，不用重跑 mkcert -install。不想动系统，
+#   在电脑上调试就走上游 http://localhost:3000（localhost 本身算安全上下文）。
 set -euo pipefail
 
 # 端口与路径
