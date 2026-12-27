@@ -66,13 +66,13 @@ cleanup_failed_spawn() { # $1=服务名
   fi
 }
 
-# ---- 就绪等待失败的报错：区分「进程已退出」与「超时」，并带出日志尾 ----
+# ---- 就绪等待失败的报错：区分「进程已退出」与「超时」，并带出日志尾（超时文案沿用改造前的写法，用例按它断言）----
 # $3 是 lib.sh 的 wait_service 的返回码（1=超时 2=进程已退出）
 report_wait_failure() { # $1=服务名  $2=最长等待秒数  $3=wait_service 的返回码
   if [[ "$3" == "2" ]]; then
     fail "$1 进程启动后即退出，最近日志："
   else
-    fail "$1 $2 秒内未就绪，最近日志："
+    fail "$1 $2s 内未就绪，最近日志："
   fi
   tail -n 20 "$RUN_DIR/$1.log" >&2 || true
 }
@@ -205,11 +205,14 @@ start_web() {
   fi
   # 端口应答只证明「有人应答」：spawn 之后端口若被抢占，应答的可能是占用者——以自身进程存活为准。
   # 判定走 service_pid（带命令行校验）：PID 被系统复用给无关进程时，只做 kill -0 会把它当成 web 还活着。
-  # keep=1：判不上也不删 PID 文件——进程还活着却因特征不匹配被放过时，这个文件是事后找到它的唯一线索
-  # （与 dev-https.sh 的同类检查同一写法）
-  if [[ -z "$(service_pid "$RUN_DIR/web.pid" "$WEB_PATTERN" web 1)" ]]; then
+  # keep=1：判不上时不让 service_pid 顺手删 PID 文件——进程还活着却因特征不匹配被放过时，这个文件是事后
+  # 找到它的唯一线索（与 dev-https.sh 的同类检查同一写法）；进程已死的情况在分支里单独清
+  pid="$(service_pid "$RUN_DIR/web.pid" "$WEB_PATTERN" web 1)"
+  if [[ -z "$pid" ]]; then
     fail "web 进程已退出，就绪探测应答的可能是占用端口的其他进程，最近日志："
     tail -n 20 "$RUN_DIR/web.log" >&2 || true
+    # 进程确实已经不在了：PID 文件一并清掉。还活着只是命令行不像本服务（疑似 PID 复用）时留着它——事后排查的线索
+    [[ -n "$(alive_pid "$RUN_DIR/web.pid" 1)" ]] || rm -f "$RUN_DIR/web.pid"
     rm -f "$RUN_DIR/web.mode"
     return 1
   fi

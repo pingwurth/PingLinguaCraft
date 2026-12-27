@@ -81,7 +81,10 @@ stop_one() {
     return 0
   fi
 
+  # 服务自己崩了（PID 文件已被上面的 service_pid 丢弃、端口已释放）也会走到这里：模式记录一并清，
+  # 不留一个描述着「并不在跑的服务」的文件
   warn "$name（本机无运行实例）"
+  rm -f "$RUN_DIR/$name.mode"
 }
 
 # ---- 查看运行状态 ----

@@ -9,20 +9,34 @@
 
 import type { QuizQuestion } from './quiz';
 
-/** 题型中文标签（测验错题面板与演练场错题条目共用的单一出处） */
-const QUIZ_TYPE_LABEL: Record<QuizQuestion['type'], string> = { choice: '选择', cloze: '填空', qa: '问答' };
+/**
+ * 题型中文标签（测验错题面板与演练场错题条目共用的单一出处）。
+ * 字面量经 satisfies 保住「契约里的每种题型都有登记」，再转成 Map 查表（原因见 quizTypeLabel）
+ */
+const QUIZ_TYPE_LABEL = new Map<string, string>(
+  Object.entries({
+    choice: '选择',
+    cloze: '填空',
+    qa: '问答',
+  } satisfies Record<QuizQuestion['type'], string>)
+);
 
 /**
  * 题型 → 中文标签（未知题型原样返回，不嵌套三元）
+ *
+ * 用 Map 而不是普通对象：题型来自库里未校验的字符串，拿 'constructor' / 'toString' 这类键去查普通对象，
+ * 会把原型链上的函数查出来并被塞进 JSX（渲染即抛错）；Map 查不到就是 undefined
  * @param type 题型（choice / cloze / qa）
+ * @returns 题型标签；不认识的题型原样返回
  */
 export function quizTypeLabel(type: string): string {
-  return (QUIZ_TYPE_LABEL as Record<string, string>)[type] ?? type;
+  return QUIZ_TYPE_LABEL.get(type) ?? type;
 }
 
 /**
  * 各题型的题面字段。键的类型写成 string：运行时题型可能不在契约内（见 quizStem），查不到就是 undefined；
- * satisfies 保住「契约里的每种题型都有登记」——schema 加题型而漏登记这里会报编译错
+ * satisfies 保住「契约里的每种题型都有登记」——schema 加题型而漏登记这里会报编译错。
+ * 这里用普通对象无妨：查出来的值只当键去 row 上取字段（查到函数也取不到东西），不会被渲染
  */
 const QUIZ_STEM_FIELD: Record<string, 'stem' | 'sentence' | 'question'> = {
   choice: 'stem',

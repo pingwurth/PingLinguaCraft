@@ -11,7 +11,7 @@
 # 终止 TLS 后字节级透传——Range/206 流式语义与裸 next start 完全一致。
 #
 # 用法：
-#   ./scripts/dev-https.sh [代理端口]      # 默认 3443（上游 127.0.0.1:3000，见 UPSTREAM_PORT；两者不能相同）
+#   ./scripts/dev-https.sh [代理端口]      # 默认 3443；不能与上游端口（127.0.0.1:3000，见 UPSTREAM_PORT）或引擎端口（8765）相同
 # 环境变量：
 #   LAN_IP=192.168.x.x   ./scripts/dev-https.sh   # 多网卡机器显式指定局域网 IP
 # 前置：
@@ -68,7 +68,7 @@ require_proxy_port_free() {
 # 代理端口不能撞上游端口，也不能撞引擎端口：反代一旦占了 8765，web 应用拨号引擎的地址
 # （PINGLC_ENGINE_URL，默认 127.0.0.1:8765）会打到反代上，引擎功能静默失效，start.sh engine 也起不来
 if [[ "$PORT" == "$UPSTREAM_PORT" || "$PORT" == "$ENGINE_PORT" ]]; then
-  echo "代理端口不能与上游端口（$UPSTREAM_PORT）或 AI 引擎端口（$ENGINE_PORT）相同（均为 $PORT）。用法：$0 <代理端口>，默认 3443" >&2
+  echo "代理端口不能与上游端口（$UPSTREAM_PORT）或 AI 引擎端口（$ENGINE_PORT）相同，收到的是 $PORT。用法：$0 <代理端口>，默认 3443" >&2
   exit 1
 fi
 require_proxy_port_free

@@ -129,13 +129,16 @@ kill_group() { # $1=PID（以该进程所在 PGID 为目标）
 }
 
 # ---- 等待 HTTP 服务就绪：成功返回 0；超时返回 1（调用方自行打印日志提示）----
-# 有 curl 用 curl（任意状态码都算已监听）；无 curl 回退 bash /dev/tcp 连通性探测
+# 有 curl 用 curl（任意状态码都算已监听）；无 curl 回退 bash /dev/tcp 连通性探测。
+# 时限按墙钟算，不按轮数：每一轮「探测 + 歇 1 秒」的耗时取决于对方多快拒绝（curl 自己最多等 2 秒），
+# 按轮数计时的话，连接被挂住时 2 秒的时限会等成 6 秒、90 秒的等成 270 秒
 wait_http() { # $1=探测 URL  $2=最长等待秒数
-  local url="$1" limit="$2" waited=0 host port
+  local url="$1" limit="$2" deadline host port
+  deadline=$((SECONDS + limit))
   host="$(sed -E 's#^https?://##; s#[/:].*##' <<<"$url")"
   port="$(sed -E 's#^https?://[^:/]+:?##; s#/.*##' <<<"$url")"
   port="${port:-80}"
-  while (( waited < limit )); do
+  while (( SECONDS < deadline )); do
     if command -v curl >/dev/null 2>&1; then
       curl -s -o /dev/null --max-time 2 "$url" && return 0
     else
@@ -143,7 +146,6 @@ wait_http() { # $1=探测 URL  $2=最长等待秒数
       (exec 3<>"/dev/tcp/$host/$port") 2>/dev/null && return 0
     fi
     sleep 1
-    waited=$((waited + 1))
   done
   return 1
 }

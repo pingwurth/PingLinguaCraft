@@ -28,6 +28,10 @@ test('合规题目：题面 / 参考答案 / 解析 / 题型标签各取其字�
   assert.equal(quizExplanation(QA), '');
   assert.deepEqual([quizTypeLabel('choice'), quizTypeLabel('cloze'), quizTypeLabel('qa')], ['选择', '填空', '问答']);
   assert.equal(quizTypeLabel('listen'), 'listen', '未知题型原样返回');
+  // 原型链上的键：拿普通对象查表会把函数查出来并被塞进 JSX
+  for (const type of ['constructor', 'toString', 'hasOwnProperty', '__proto__']) {
+    assert.equal(quizTypeLabel(type), type, `题型 ${type} 应原样返回字符串`);
+  }
 });
 
 test('题目不是对象（null / 字符串 / 数字 / 数组）：一律空串，不抛错', { skip: typescriptSupported ? false : skipReason }, async () => {
@@ -47,6 +51,13 @@ test('题型与字段对不上：题面依次回落到另外两个字段', { ski
   assert.equal(quizStem({ type: 'choice', stem: '', sentence: 'fallback' }), 'fallback', '空串不算取到');
   assert.equal(quizStem({ type: 'choice', stem: 123, options: [] }), '', '题面字段不是字符串');
   assert.equal(quizStem({}), '');
+});
+
+test('题型是原型链上的键：题面 / 参考答案 / 解析都不受影响', { skip: typescriptSupported ? false : skipReason }, async () => {
+  const { quizAnswer, quizExplanation, quizStem } = await import('../src/lib/quiz-row.ts');
+  assert.equal(quizStem({ type: 'constructor', stem: 's' }), 's');
+  assert.equal(quizAnswer({ type: 'constructor', options: ['a'], answer: 0, referenceAnswer: 'r' }), 'r');
+  assert.equal(quizExplanation({ type: 'toString', explanation: 'e' }), 'e');
 });
 
 test('参考答案的脏行容错：选项不是数组 / 下标越界 / 值不是字符串 / 题型不认识', { skip: typescriptSupported ? false : skipReason }, async () => {
