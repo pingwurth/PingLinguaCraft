@@ -16,7 +16,7 @@ import { createServer as createTcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { LIB, freePort } from './lib-test-helpers.mjs';
+import { LIB, freePort, writePid } from './lib-test-helpers.mjs';
 
 /** wait_http 有 curl 用 curl，没有则回退 /dev/tcp 连通性探测（一连上就算就绪）——依赖「连上但不应答」的用例只在有 curl 时成立 */
 const HAS_CURL = spawnSync('bash', ['-c', 'command -v curl >/dev/null 2>&1']).status === 0;
@@ -127,12 +127,3 @@ test(
     }
   }
 );
-
-/**
- * 写 PID 文件（内容与 spawn_group 写入的一致：组长 PID）
- * @param {string} pidfile PID 文件路径
- * @param {number} pid     进程 PID
- */
-function writePid(pidfile, pid) {
-  spawnSync('sh', ['-c', 'echo "$2" > "$1"', 'sh', pidfile, String(pid)]);
-}

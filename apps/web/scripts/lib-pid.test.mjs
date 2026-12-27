@@ -7,15 +7,17 @@
  * 当成还在——等就绪的把时限等满，PID 文件被当成线索留着，还报一条对不上事实的「命令行不匹配」。
  * 僵尸手工造不出来（要一个不回收子进程的父进程），所以在这里造（lib-test-helpers.mjs 的 startZombie）。
  * 做法：起 bash source 真实的 lib.sh 调函数，对照组是 ps；被查的只有本文件自己拉起的进程。
+ * 僵尸相关的三条只在 Linux 上跑：pid_running 靠 ps 报出的 Z 判僵尸，别的平台 ps 报不出状态时它退回只看
+ * kill -0（僵尸算还在），那不是回归，是设计如此。
  */
 
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { freePort, psState, runLib, startZombie } from './lib-test-helpers.mjs';
+import { SKIP_OFF_LINUX, freePort, psState, runLib, startZombie, writePid } from './lib-test-helpers.mjs';
 
 /** 毫秒。「立刻返回」指远小于给定的时限（时限给的 30 秒，等满的话不会低于它） */
 const QUICK_MS = 5_000;
@@ -26,21 +28,18 @@ const QUICK_MS = 5_000;
  */
 const tmpDir = () => mkdtempSync(join(tmpdir(), 'pinglc-lib-pid-'));
 
-/**
- * 往 PID 文件里写一个 PID（内容与 spawn_group 写入的一致：纯数字）
- * @param {string} pidfile PID 文件路径
- * @param {number} pid     进程 PID
- */
-const writePid = (pidfile, pid) => writeFileSync(pidfile, `${pid}\n`);
-
 test('pid_running / alive_pid：还活着的进程算在、输出它的 PID；已经不在的算不在、失效文件顺手清掉', () => {
   const dir = tmpDir();
   const sleeper = spawn('sleep', ['30'], { stdio: 'ignore' });
   try {
+    // 入参不是正整数一律当「不在」：0 最危险，kill -0 0 查的是调用方自己的进程组，恒真
+    for (const value of ['0', '', '-1', 'abc', '1x']) {
+      assert.equal(runLib('pid_running "$1"', value).status, 1, `入参 [${value}]`);
+    }
     // 一个确实已经不存在的 PID：让它把自己的 PID 写出来后立刻退出，同步等到它被回收
     const dead = Number(spawnSync('sh', ['-c', 'echo $$'], { encoding: 'utf8' }).stdout.trim());
     assert.equal(runLib('pid_running "$1"', String(sleeper.pid)).status, 0, '活着的进程 → 在');
-    assert.notEqual(runLib('pid_running "$1"', String(dead)).status, 0, '已经不在的进程 → 不在');
+    assert.equal(runLib('pid_running "$1"', String(dead)).status, 1, '已经不在的进程 → 不在');
 
     const pidfile = join(dir, 'a.pid');
     writePid(pidfile, sleeper.pid);
@@ -55,7 +54,7 @@ test('pid_running / alive_pid：还活着的进程算在、输出它的 PID；�
   }
 });
 
-test('alive_pid：PID 文件指向僵尸 → 不算在；keep=0 清掉文件，keep=1 留着', async () => {
+test('alive_pid：PID 文件指向僵尸 → 不算在；keep=0 清掉文件，keep=1 留着', { skip: SKIP_OFF_LINUX }, async () => {
   const { holder, pid } = await startZombie();
   const dir = tmpDir();
   try {
@@ -75,7 +74,7 @@ test('alive_pid：PID 文件指向僵尸 → 不算在；keep=0 清掉文件，k
   }
 });
 
-test('service_pid：PID 文件指向僵尸 → 输出空、不报「命令行不匹配」（它不是 PID 复用）', async () => {
+test('service_pid：PID 文件指向僵尸 → 输出空、不报「命令行不匹配」（它不是 PID 复用）', { skip: SKIP_OFF_LINUX }, async () => {
   const { holder, pid } = await startZombie();
   const dir = tmpDir();
   try {
@@ -97,7 +96,7 @@ test('service_pid：PID 文件指向僵尸 → 输出空、不报「命令行不
   }
 });
 
-test('wait_service：服务进程已退出、只差父进程回收 → 立刻以 2 返回，不等满时限；失效的 PID 文件顺手清掉', async () => {
+test('wait_service：服务进程已退出、只差父进程回收 → 立刻以 2 返回，不等满时限；失效的 PID 文件顺手清掉', { skip: SKIP_OFF_LINUX }, async () => {
   const { holder, pid } = await startZombie();
   const dir = tmpDir();
   try {

@@ -8,11 +8,22 @@
 
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { createServer as createTcpServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 /** 被测的 scripts/lib.sh 的绝对路径 */
 export const LIB = fileURLToPath(new URL('../../../scripts/lib.sh', import.meta.url));
+
+/** 依赖 procfs、或 ps 报得出僵尸状态的用例在别的平台上跳过：Linux 上是 false（不跳过） */
+export const SKIP_OFF_LINUX = process.platform === 'linux' ? false : '需要 Linux：靠 procfs 或 ps 看进程状态';
+
+/**
+ * 往 PID 文件里写一个 PID（内容与 spawn_group 写入的一致：纯数字）
+ * @param {string} pidfile PID 文件路径
+ * @param {number} pid     进程 PID
+ */
+export const writePid = (pidfile, pid) => writeFileSync(pidfile, `${pid}\n`);
 
 /**
  * 起 bash source 真实的 lib.sh，执行一段 shell 片段，同步等它结束

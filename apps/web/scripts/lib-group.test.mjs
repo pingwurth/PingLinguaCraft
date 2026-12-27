@@ -7,17 +7,15 @@
  * 仍存活」——手工复现不了（要一个不回收子进程的父进程），所以在这里造得出来。
  * 做法：起 bash source 真实的 lib.sh 调函数，对照组是 ps；被查、被杀的只有本文件自己拉起的进程。
  * 进程组相关的用例只在 Linux 上跑：这些函数靠 procfs 逐个看成员，别的平台只信 kill -0、分不出僵尸。
- * 入参校验那条在哪个平台都成立，不跳过。造样本进程的函数在同目录的 lib-test-helpers.mjs。
+ * 入参校验那条在哪个平台都成立，不跳过。造样本进程的函数与跳过理由在同目录的 lib-test-helpers.mjs。
  */
 
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { firstNumber, psState, runLib, startZombie, until } from './lib-test-helpers.mjs';
+import { SKIP_OFF_LINUX, firstNumber, psState, runLib, startZombie, until } from './lib-test-helpers.mjs';
 
-/** 非 Linux 平台上的跳过理由；Linux 上是 false（不跳过） */
-const SKIP_OFF_LINUX = process.platform === 'linux' ? false : '需要 Linux 的 procfs';
 /** 毫秒。「不白等」指远小于 kill_group 等 TERM 的 10 秒 */
 const QUICK_MS = 5_000;
 
