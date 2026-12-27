@@ -40,10 +40,14 @@ stop_one() {
       info "$name 强杀后仍存活，请手动检查：ps -o pgid= -p $pid"
       return 1
     fi
-    # 模式记录（只有 web 有）随服务一起清：不留一个描述着「并不在跑的服务」的文件
-    rm -f "$RUN_DIR/$name.pid" "$RUN_DIR/$name.mode"
+    rm -f "$RUN_DIR/$name.pid" "$RUN_DIR/$name.mode"   # 模式记录（只有 web 有）随服务一起清
     return 0
   fi
+
+  # 走到这里说明按 PID 文件已经找不到本服务（文件不在，或它指向的进程不是本服务）：不管端口那边是什么情况，
+  # 模式记录都已失效——它只描述「正在跑的服务是什么模式」。统一在这里清，三条分支（端口空闲 / 端口被
+  # 不认识的进程占着 / 按端口回收）都不留一个描述着「并不在跑的服务」的文件
+  rm -f "$RUN_DIR/$name.mode"
 
   # 回退：PID 文件不在，但端口仍被占用——校验进程特征后终止
   # 安全约束：监听端口的往往是组长派生的子 / 孙进程（start.sh 拉起的服务：
@@ -77,14 +81,10 @@ stop_one() {
       kill -0 "$holder" 2>/dev/null && kill -KILL "$holder" 2>/dev/null || true
       ok "$name（单进程清理 PID $holder；其子进程请用 ps --ppid $holder 确认）"
     fi
-    rm -f "$RUN_DIR/$name.mode"   # 同上
     return 0
   fi
 
-  # 服务自己崩了（PID 文件已被上面的 service_pid 丢弃、端口已释放）也会走到这里：模式记录一并清，
-  # 不留一个描述着「并不在跑的服务」的文件
   warn "$name（本机无运行实例）"
-  rm -f "$RUN_DIR/$name.mode"
 }
 
 # ---- 查看运行状态 ----

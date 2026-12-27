@@ -19,6 +19,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const LIB = fileURLToPath(new URL('../../../scripts/lib.sh', import.meta.url));
+/** wait_http 有 curl 用 curl，没有则回退 /dev/tcp 连通性探测（一连上就算就绪）——依赖「连上但不应答」的用例只在有 curl 时成立 */
+const HAS_CURL = spawnSync('bash', ['-c', 'command -v curl >/dev/null 2>&1']).status === 0;
 /** 毫秒；「立刻返回」指远小于给定的时限（时限给的 30 秒，等满的话不会低于它） */
 const QUICK_MS = 10_000;
 
@@ -42,6 +44,11 @@ function waitService(url, pidfile, limitSeconds) {
       child.kill('SIGKILL');
       reject(new Error('bash 60 秒内没有结束'));
     }, 60_000);
+    // 起不来（如 bash 不在 PATH）时不会触发 exit：不接 error 的话要干等 60 秒，报出来的还是误导性的超时
+    child.on('error', (err) => {
+      clearTimeout(watchdog);
+      reject(err);
+    });
     child.on('exit', (code) => {
       clearTimeout(watchdog);
       resolve({ status: code, elapsedMs: Date.now() - started });
@@ -113,7 +120,10 @@ test('wait_service：端口应答 → 以 0 返回', async () => {
   }
 });
 
-test('wait_service：连接被接受却一直不应答 → 仍按时限返回（时限是墙钟秒数，不是轮数）', async () => {
+test(
+  'wait_service：连接被接受却一直不应答 → 仍按时限返回（时限是墙钟秒数，不是轮数）',
+  { skip: HAS_CURL ? false : '需要 curl：没有 curl 时 wait_http 走 /dev/tcp 连通性探测，一连上就算就绪' },
+  async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pinglc-wait-service-'));
   const sleeper = spawn('sleep', ['60'], { stdio: 'ignore' });
   // 只接受连接、永不应答的 TCP 服务：curl 每次都要等满自己的 2 秒才放弃
@@ -130,7 +140,8 @@ test('wait_service：连接被接受却一直不应答 → 仍按时限返回（
     sleeper.kill();
     rmSync(dir, { recursive: true, force: true });
   }
-});
+  }
+);
 
 /**
  * 写 PID 文件（内容与 spawn_group 写入的一致：组长 PID）
