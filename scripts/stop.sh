@@ -12,6 +12,8 @@
 #      本服务特征才整组终止，否则只杀监听者单进程（防波及终端会话）
 #   4) 确认 web 已经不在（停掉了、或本来就不在运行）后，连运行模式记录（web.mode）一并清除：
 #      它只描述「正在跑的服务是什么模式」。停不掉（强杀后仍存活）时保留
+#   5) 停全部（不带参数）时两个服务逐个尝试：一个停不掉不耽误停另一个，最后统一以非零退出
+#      并打一行 [失败] 汇总；只停单个服务时，停不掉就直接以非零退出
 #
 # 用法：
 #   ./scripts/stop.sh            # 停止全部（web + engine）
@@ -27,6 +29,8 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 info() { printf '\033[1;34m[停止]\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m[已停止]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[未运行]\033[0m %s\n' "$*"; }
+# 停全部时的收尾汇总（有服务没停掉才打）：与 start.sh 的 fail 同名同义——红字 [失败]、走 stderr
+fail() { printf '\033[1;31m[失败]\033[0m %s\n' "$*" >&2; }
 
 # ---- 进程是否已经不在：kill -0 失败，或只剩僵尸（已退出、等父进程回收）----
 is_gone() { # $1=PID
@@ -128,9 +132,15 @@ show_status() {
 
 # ---- 参数分发 ----
 # 特征正则锚定匹配（防子串误命中：裸 'uv' 会匹配 /opt/uva-tools/…，裸 'node' 会匹配任意 node 进程）
+# 停全部：两个服务逐个尝试，最后统一以非零退出——它们彼此独立，不该因为 web 停不掉
+# （set -e 下 stop_one 的非零返回会让脚本当场退出）就连 engine 也不停。只停单个服务时
+# 保持原样：停不掉就以非零退出，调用方多是 `stop.sh web && start.sh …` 这样的串联
 case "${1:-all}" in
-  all)    stop_one web "$WEB_PORT" "$WEB_PATTERN"
-          stop_one engine "$ENGINE_PORT" "$ENGINE_PATTERN" ;;
+  all)    rc=0
+          stop_one web "$WEB_PORT" "$WEB_PATTERN" || rc=1
+          stop_one engine "$ENGINE_PORT" "$ENGINE_PATTERN" || rc=1
+          (( rc == 0 )) || fail "有服务未能停止（见上方提示），请手动检查后再试"
+          exit "$rc" ;;
   engine) stop_one engine "$ENGINE_PORT" "$ENGINE_PATTERN" ;;
   web)    stop_one web "$WEB_PORT" "$WEB_PATTERN" ;;
   status) show_status ;;
