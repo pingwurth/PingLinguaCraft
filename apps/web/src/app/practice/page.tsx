@@ -14,7 +14,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { errMsg } from '@/lib/format';
 import { isLoadFailure } from '@/lib/queries';
-import { quizStem, quizTypeLabel } from '@/lib/quiz';
+import { quizStem, quizTypeLabel } from '@/lib/quiz-row';
 import type { WrongDTO } from '@/features/practice/types';
 
 /** 材料行（演练入口用） */

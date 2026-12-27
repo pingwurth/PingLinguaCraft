@@ -64,15 +64,17 @@ require_proxy_port_free() {
   fi
 }
 
-# 入口处的两道参数 / 端口检查——都排在 mkcert 与构建之前，尽早失败、不做无谓的副作用
-if [[ "$PORT" == "$UPSTREAM_PORT" ]]; then
-  echo "代理端口与上游端口不能相同（均为 $PORT）。用法：$0 <代理端口>，默认 3443" >&2
+# 入口处的两道参数 / 端口检查——都排在 mkcert 与构建之前，尽早失败、不做无谓的副作用。
+# 代理端口不能撞上游端口，也不能撞引擎端口：反代一旦占了 8765，web 应用拨号引擎的地址
+# （PINGLC_ENGINE_URL，默认 127.0.0.1:8765）会打到反代上，引擎功能静默失效，start.sh engine 也起不来
+if [[ "$PORT" == "$UPSTREAM_PORT" || "$PORT" == "$ENGINE_PORT" ]]; then
+  echo "代理端口不能与上游端口（$UPSTREAM_PORT）或 AI 引擎端口（$ENGINE_PORT）相同（均为 $PORT）。用法：$0 <代理端口>，默认 3443" >&2
   exit 1
 fi
 require_proxy_port_free
 
 # 上游端口必须空闲。已被占用时 next start 会立刻 EADDRINUSE 退出，
-# 而 wait_http 会把占用者误当上游「就绪」，手机流量被静默转发到别人的进程上。
+# 而就绪探测只看端口，会把占用者误当上游「就绪」，手机流量被静默转发到别人的进程上。
 # 探两次：入口先拦——不必先走 mkcert 的授权提示与证书改写，也不在活跃的 next 服务脚下跑
 # next build（它会清写 .next：占用者是 dev 或另一份 next start 时等于改写其正在用的产物）；
 # 构建耗时 20~60 秒，期间端口可能被占，spawn 之前再探一次
@@ -149,20 +151,31 @@ cleanup() {
   if [[ -n "$pid" ]]; then
     kill_group "$pid" || true
     rm -f "$UPSTREAM_PID_FILE"
+  elif [[ -z "$(alive_pid "$UPSTREAM_PID_FILE" 1)" ]]; then
+    # 上游已经自己退出了（启动即崩）：upstream_pid 判不上、也不删文件，这里把陈旧的 PID 文件清掉。
+    # 文件指向的进程还活着（只是命令行不像上游，疑似 PID 复用）时仍然留着——它是事后排查的线索
+    rm -f "$UPSTREAM_PID_FILE"
   fi
 }
 trap cleanup EXIT
 spawn_group "$UPSTREAM_PID_FILE" "$RUN_DIR/dev-https-upstream.log" \
   pnpm exec next start -H 127.0.0.1 -p "$UPSTREAM_PORT"
 
-# 等上游就绪再启动代理：next start 刚拉起尚未监听时，手机第一波请求会全部 502
+# 等上游就绪再启动代理：next start 刚拉起尚未监听时，手机第一波请求会全部 502。
+# 上游进程启动后即退出（产物损坏、端口被占……）时立刻报失败并带出日志，不把 60 秒等满（lib.sh 的 wait_service）
 echo "等待上游就绪（最长 60s）..."
-if ! wait_http "$UPSTREAM" 60; then
-  echo "上游 60s 内未就绪，最近日志：" >&2
+rc=0
+wait_service "$UPSTREAM" "$UPSTREAM_PID_FILE" 60 || rc=$?
+if (( rc != 0 )); then
+  if [[ "$rc" == "2" ]]; then
+    echo "上游进程启动后即退出，最近日志：" >&2
+  else
+    echo "上游 60s 内未就绪，最近日志：" >&2
+  fi
   tail -n 20 "$RUN_DIR/dev-https-upstream.log" >&2 || true
   exit 1
 fi
-# wait_http 只证明「有人应答」：spawn 之后端口若被抢占，应答的可能是占用者而上游已退出——以自身进程
+# 端口应答只证明「有人应答」：spawn 之后端口若被抢占，应答的可能是占用者而上游已退出——以自身进程
 # 存活为准（upstream_pid，与 EXIT trap 的回收同一判据）：PID 被系统复用给无关进程时，
 # 只做 kill -0 的 alive_pid 会把它当成上游还活着
 if [[ -z "$(upstream_pid)" ]]; then

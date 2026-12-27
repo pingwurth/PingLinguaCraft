@@ -28,6 +28,7 @@
  */
 
 import { readdirSync, realpathSync } from 'node:fs';
+import { sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
@@ -113,7 +114,10 @@ export function toRoutes(files) {
  * @returns {string[]} 相对 app 目录的路径
  */
 export function listRouteFiles(appDir) {
-  return readdirSync(appDir, { recursive: true }).map(String).filter(isRouteFile);
+  // readdir 拼出的路径带平台分隔符（Windows 是反斜杠）：后面的 basename / toRoutes 都按 / 切分，先归一
+  return readdirSync(appDir, { recursive: true })
+    .map((file) => String(file).split(sep).join('/'))
+    .filter(isRouteFile);
 }
 
 /**

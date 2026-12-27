@@ -14,7 +14,8 @@
 #   2) 服务以独立进程组（setsid）后台启动，stop.sh 按进程组整体终止，
 #      可连带清理 pnpm/uv 派生的子进程，不留孤儿；健康检查失败同样回收已拉起的进程组
 #   3) 启动后轮询健康检查（engine 探 /health，web 探 3000 端口响应），
-#      就绪才报成功，避免「起了但没起来」的假象
+#      就绪才报成功，避免「起了但没起来」的假象；服务进程启动后即退出时立刻报失败
+#      并带出日志尾（lib.sh 的 wait_service），不再把 90 秒等满
 #   4) 端口探测/PID 校验等共享逻辑收敛在 scripts/lib.sh（与 stop.sh 单一事实源）；web 端口
 #      只在 lib.sh 的 WEB_PORT 定义（stop.sh / dev-https.sh 的上游端口共用）
 #   5) 「已在运行」带 PID 复用防护（lib.sh 的 service_pid）：机器重启后残留的 PID 文件
@@ -52,9 +53,11 @@ fail() { printf '\033[1;31m[失败]\033[0m %s\n' "$*" >&2; }
 
 # ---- 以独立进程组后台启动：lib.sh 的 spawn_group（与 dev-https.sh 共用同一实现）----
 
-# ---- 启动失败回收：按进程组终止刚拉起的进程并清理 PID 文件 ----
+# ---- 启动失败回收：按进程组终止刚拉起的进程，并清理 PID 文件与模式记录 ----
 cleanup_failed_spawn() { # $1=服务名
   local pid
+  # 模式记录（只有 web 有）随服务一起清：留着的话它描述的是一个并不在跑的服务
+  rm -f "$RUN_DIR/$1.mode"
   pid="$(alive_pid "$RUN_DIR/$1.pid")"
   if [[ -n "$pid" ]]; then
     info "$1 健康检查失败，回收已拉起的进程组（PID $pid）..."
@@ -63,9 +66,20 @@ cleanup_failed_spawn() { # $1=服务名
   fi
 }
 
+# ---- 就绪等待失败的报错：区分「进程已退出」与「超时」，并带出日志尾 ----
+# $3 是 lib.sh 的 wait_service 的返回码（1=超时 2=进程已退出）
+report_wait_failure() { # $1=服务名  $2=最长等待秒数  $3=wait_service 的返回码
+  if [[ "$3" == "2" ]]; then
+    fail "$1 进程启动后即退出，最近日志："
+  else
+    fail "$1 $2 秒内未就绪，最近日志："
+  fi
+  tail -n 20 "$RUN_DIR/$1.log" >&2 || true
+}
+
 # ---- 启动 AI 引擎 ----
 start_engine() {
-  local pid
+  local pid rc
   pid="$(service_pid "$RUN_DIR/engine.pid" "$ENGINE_PATTERN" engine)"
   if [[ -n "$pid" ]]; then
     warn "engine 已在运行（PID $pid），日志 $RUN_DIR/engine.log"
@@ -89,14 +103,15 @@ start_engine() {
     info "engine 后台拉起（跳过等待）"
     return 0
   fi
-  if wait_http "http://127.0.0.1:$ENGINE_PORT/health" 90; then
-    ok "engine 已就绪: http://127.0.0.1:$ENGINE_PORT/health"
-    return 0
+  rc=0
+  wait_service "http://127.0.0.1:$ENGINE_PORT/health" "$RUN_DIR/engine.pid" 90 || rc=$?
+  if (( rc != 0 )); then
+    report_wait_failure engine 90 "$rc"
+    cleanup_failed_spawn engine
+    return 1
   fi
-  fail "engine 90s 内未就绪，最近日志："
-  tail -n 20 "$RUN_DIR/engine.log" >&2 || true
-  cleanup_failed_spawn engine
-  return 1
+  ok "engine 已就绪: http://127.0.0.1:$ENGINE_PORT/health"
+  return 0
 }
 
 # ---- web 端口占用拦截：返回 0 = 空闲；1 = 已占用（原因与提示已输出）----
@@ -122,7 +137,7 @@ web_port_free() {
 # ---- 启动 Web 应用 ----
 # $1=运行模式：dev（默认）| prod；两种模式互斥占用同一端口与 .next
 start_web() {
-  local mode="${1:-dev}" pid running
+  local mode="${1:-dev}" pid running rc
   if [[ "$mode" != "dev" && "$mode" != "prod" ]]; then
     echo "用法: $0 [all|engine|web|prod]（web 后可跟 dev|prod）" >&2
     return 2
@@ -157,8 +172,7 @@ start_web() {
     if web_build_stale "$ROOT"; then
       info "生产构建缺失、比源码旧，或跑过 dev / 上次没构建完，重新构建（next build，约 20~60 秒）..."
       web_build "$ROOT" || return 1
-      # 构建耗时 20~60 秒，期间端口可能被占：spawn 前再探一次——否则 next start 立刻 EADDRINUSE 退出，
-      # 而后面的 wait_http 会把占用者当成「已就绪」，脚本以成功退出、用户访问的却是别人的进程
+      # 构建耗时 20~60 秒，期间端口可能被占：spawn 前再探一次，省得拉起一个注定 EADDRINUSE 退出的进程
       web_port_free || return 1
     fi
     info "启动 Web 应用（next start :$WEB_PORT）..."
@@ -176,17 +190,27 @@ start_web() {
     info "web 后台拉起（跳过等待）"
     return 0
   fi
-  if ! wait_http "http://localhost:$WEB_PORT" 90; then
-    fail "web 90s 内未就绪，最近日志："
-    tail -n 20 "$RUN_DIR/web.log" >&2 || true
+  rc=0
+  wait_service "http://localhost:$WEB_PORT" "$RUN_DIR/web.pid" 90 || rc=$?
+  if (( rc != 0 )); then
+    report_wait_failure web 90 "$rc"
+    # 进程已退出时多半是端口被占（next 启动即 EADDRINUSE）：把占用者指出来，省得翻日志
+    if [[ "$rc" == "2" ]]; then
+      local holder
+      holder="$(port_pid "$WEB_PORT")"
+      [[ -n "$holder" ]] && hint "端口 $WEB_PORT 当前由 $(pid_desc "$holder") 占用"
+    fi
     cleanup_failed_spawn web
     return 1
   fi
-  # wait_http 只证明「有人应答」：spawn 之后端口若被抢占，应答的可能是占用者——以自身进程存活为准。
-  # 判定走 service_pid（带命令行校验）：PID 被系统复用给无关进程时，只做 kill -0 会把它当成 web 还活着
-  if [[ -z "$(service_pid "$RUN_DIR/web.pid" "$WEB_PATTERN" web)" ]]; then
+  # 端口应答只证明「有人应答」：spawn 之后端口若被抢占，应答的可能是占用者——以自身进程存活为准。
+  # 判定走 service_pid（带命令行校验）：PID 被系统复用给无关进程时，只做 kill -0 会把它当成 web 还活着。
+  # keep=1：判不上也不删 PID 文件——进程还活着却因特征不匹配被放过时，这个文件是事后找到它的唯一线索
+  # （与 dev-https.sh 的同类检查同一写法）
+  if [[ -z "$(service_pid "$RUN_DIR/web.pid" "$WEB_PATTERN" web 1)" ]]; then
     fail "web 进程已退出，就绪探测应答的可能是占用端口的其他进程，最近日志："
     tail -n 20 "$RUN_DIR/web.log" >&2 || true
+    rm -f "$RUN_DIR/web.mode"
     return 1
   fi
   ok "web 已就绪（$mode）: http://localhost:$WEB_PORT"

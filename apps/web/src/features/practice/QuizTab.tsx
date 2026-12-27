@@ -14,7 +14,8 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { api, type JobDTO } from '@/lib/api';
 import { errMsg } from '@/lib/format';
 import { isLoadFailure } from '@/lib/queries';
-import { quizStem, quizTypeLabel, type Quiz } from '@/lib/quiz';
+import type { Quiz } from '@/lib/quiz';
+import { quizAnswer, quizExplanation, quizStem, quizTypeLabel } from '@/lib/quiz-row';
 import { INPUT_CLS, PRIMARY_BTN_SM, SECONDARY_BTN_SM } from '@/lib/ui-classes';
 import type { WrongDTO } from './types';
 
@@ -205,28 +206,30 @@ export function QuizTab({ materialId, active }: { materialId: number; active: bo
     }
     return (
       <div className="flex flex-col gap-2">
-        {(wrong.data?.wrong ?? []).map((w) => (
-          <div key={w.id} className="rounded-sm bg-surface-container-low p-3 text-body-sm">
-            <p className="font-medium">
-              <span className="mr-1 text-outline">[{quizTypeLabel(w.type)}]</span>
-              {quizStem(w.question)}
-            </p>
-            {w.userAnswer && w.userAnswer !== 'self-ok' && (
-              <p className="mt-1 text-destructive">你的作答：{w.userAnswer}</p>
-            )}
-            <p className="mt-1 text-shell-bamboo">
-              正确答案：
-              {w.question.type === 'choice'
-                ? w.question.options[w.question.answer]
-                : w.question.type === 'cloze'
-                  ? w.question.answer
-                  : w.question.referenceAnswer}
-            </p>
-            {'explanation' in w.question && w.question.explanation && (
-              <p className="mt-1 text-on-surface-variant">{w.question.explanation}</p>
-            )}
-          </div>
-        ))}
+        {(wrong.data?.wrong ?? []).map((w) => {
+          // 题目是库里未校验的原始 JSON：取值一律走 lib/quiz-row 的容错函数（题面 / 参考答案 / 解析），
+          // 直接读字段的话一条脏行（题目不是对象、字段缺失）就会抛错，整个页签进错误态
+          const answer = quizAnswer(w.question);
+          const explanation = quizExplanation(w.question);
+          return (
+            /* 单条错题卡 */
+            <div key={w.id} className="rounded-sm bg-surface-container-low p-3 text-body-sm">
+              {/* 题型标签 + 题面（脏行取不到题面时至少还看得出有过这条记录） */}
+              <p className="font-medium">
+                <span className="mr-1 text-outline">[{quizTypeLabel(w.type)}]</span>
+                {quizStem(w.question)}
+              </p>
+              {/* 你的作答（self-ok = 问答题自评「我掌握了」，不算错） */}
+              {w.userAnswer && w.userAnswer !== 'self-ok' && (
+                <p className="mt-1 text-destructive">你的作答：{w.userAnswer}</p>
+              )}
+              {/* 正确答案：脏行取不到时整行不渲染，不留一个空着冒号的标签 */}
+              {answer && <p className="mt-1 text-shell-bamboo">正确答案：{answer}</p>}
+              {/* 解析：没有就不渲染 */}
+              {explanation && <p className="mt-1 text-on-surface-variant">{explanation}</p>}
+            </div>
+          );
+        })}
       </div>
     );
   };

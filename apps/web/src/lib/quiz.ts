@@ -1,5 +1,6 @@
 /**
  * 测验领域逻辑：LLM 产物的 zod 校验 / 生成提示词 / 判分
+ * （题面 / 参考答案 / 题型标签的显示取值在 quiz-row.ts：那边要容纳库里未校验的脏行，这边只认契约形态）
  *
  * 对应需求 12：测验标签页含多道选择题、填空题、问答题。
  * 生成走引擎 /llm/chat（want_json）→ 本模块 zod 严格校验 → 失败带错误重试一次。
@@ -102,46 +103,6 @@ ${material}
  * ------------------------------------------------------------------------- */
 
 /** 单题作答形态 */
-/** 题型中文标签（测验错题面板与演练场错题条目共用的单一出处） */
-const QUIZ_TYPE_LABEL: Record<QuizQuestion['type'], string> = { choice: '选择', cloze: '填空', qa: '问答' };
-
-/**
- * 题型 → 中文标签（未知题型原样返回，不嵌套三元）
- * @param type 题型（choice / cloze / qa）
- */
-export function quizTypeLabel(type: string): string {
-  return (QUIZ_TYPE_LABEL as Record<string, string>)[type] ?? type;
-}
-
-/**
- * 各题型的题面字段。键的类型写成 string：运行时题型可能不在契约内（见 quizStem），查不到就是 undefined；
- * satisfies 保住「契约里的每种题型都有登记」——schema 加题型而漏登记这里会报编译错
- */
-const QUIZ_STEM_FIELD: Record<string, 'stem' | 'sentence' | 'question'> = {
-  choice: 'stem',
-  cloze: 'sentence',
-  qa: 'question',
-} satisfies Record<QuizQuestion['type'], 'stem' | 'sentence' | 'question'>;
-
-/** 题面取值的入参形态：合规数据即 QuizQuestion；字段全写成可选，是为容纳题型与字段对不上的脏行 */
-type QuizStemSource = { type?: string; stem?: string; sentence?: string; question?: string };
-
-/**
- * 题面：按题型取对应字段（测验题干渲染与演练场错题条目共用的单一出处，不嵌套三元）
- *
- * 错题行是库里的原始 JSON，没有校验：历史 / 手工改动的行可能题型与字段对不上，甚至题型不在契约内。
- * 所以按题型取不到时依次回落到另外两个字段，只认非空字符串，都没有给空串——既不出 undefined，也不把
- * 对象 / 数字塞进 JSX（那会炸掉整页），错题条目也不会只剩题型标签
- * @param q 题目；可以是 null / undefined（损坏的行连对象都不是，按空题面处理）
- */
-export function quizStem(q: QuizStemSource | null | undefined): string {
-  if (!q) return '';
-  const byType = QUIZ_STEM_FIELD[q.type ?? ''];
-  return [byType ? q[byType] : undefined, q.stem, q.sentence, q.question].find(
-    (v) => typeof v === 'string' && v
-  ) ?? '';
-}
-
 export type QuizAnswer = number | string | null;
 
 /**

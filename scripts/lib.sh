@@ -9,6 +9,7 @@
 #
 # 用法：source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # start.sh / stop.sh 的「是否在运行」判定一律走 service_pid（带 PID 复用防护），不要直接用 alive_pid
+# 等服务就绪一律走 wait_service（端口应答 / 超时 / 进程先退出），不要直接用只看端口的 wait_http
 # 生产构建一律走这一对：要不要建看 web_build_stale（以构建完成戳为准，不要内联判 BUILD_ID），建就用 web_build（成功才落戳）
 
 # ---- 探测占用某端口的进程 PID（无占用输出空串）----
@@ -145,6 +146,27 @@ wait_http() { # $1=探测 URL  $2=最长等待秒数
     waited=$((waited + 1))
   done
   return 1
+}
+
+# ---- 等服务就绪：端口应答、超时、服务进程先退出，三者先到者为准 ----
+# wait_http 只看端口：服务进程启动后即退出时（产物损坏、端口被占、配置错误……），它不认识这件事，
+# 会把剩下的时限等满才报「N 秒内未就绪」。这里把探测放到后台，前台每 0.2 秒看一眼 $2 指向的进程：
+# 一退出就收掉探测、以 2 返回，调用方立刻报「进程已退出」并带出日志。
+# $2 的 PID 文件由 spawn_group 写入（它返回前已确认文件落盘）；进程不在时 alive_pid 会顺手删掉失效文件
+wait_service() { # $1=探测 URL  $2=PID 文件  $3=最长等待秒数；0=就绪  1=超时  2=服务进程已退出
+  local url="$1" pidfile="$2" limit="$3" probe
+  wait_http "$url" "$limit" &
+  probe=$!
+  while kill -0 "$probe" 2>/dev/null; do
+    if [[ -z "$(alive_pid "$pidfile")" ]]; then
+      # 探测子进程还挂着一两次 curl（各自最多 2 秒）才会自己收尾：不等它，也不能等它
+      kill "$probe" 2>/dev/null || true
+      wait "$probe" 2>/dev/null || true
+      return 2
+    fi
+    sleep 0.2
+  done
+  wait "$probe"
 }
 
 # ---- 以独立进程组后台启动一个服务（start.sh 与 dev-https.sh 共用）----

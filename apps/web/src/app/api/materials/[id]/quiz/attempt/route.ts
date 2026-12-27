@@ -7,6 +7,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import { aiArtifacts, quizAttempts } from '@/lib/db/schema';
 import { gradeAnswer, QuizSchema, type QuizQuestion } from '@/lib/quiz';
+import { quizAnswer } from '@/lib/quiz-row';
 import { parseIdParam, readJsonBody } from '@/lib/server/params';
 
 export const runtime = 'nodejs';
@@ -68,7 +69,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     results.push({
       index: i,
       correct,
-      reference: q.type === 'choice' ? q.options[q.answer] : q.type === 'cloze' ? q.answer : q.referenceAnswer,
+      reference: quizAnswer(q),
       attemptId: inserted[0]!.id,
     });
   }

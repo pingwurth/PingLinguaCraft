@@ -10,6 +10,7 @@
 #      进程组；校验不过则丢弃 PID 文件并告警
 #   3) PID 文件丢失但端口仍被占用时，回退按端口探测 PID：监听者所在进程组的组长命中
 #      本服务特征才整组终止，否则只杀监听者单进程（防波及终端会话）
+#   4) 停掉 web 后连运行模式记录（web.mode）一并清除：它只描述「正在跑的服务是什么模式」
 #
 # 用法：
 #   ./scripts/stop.sh            # 停止全部（web + engine）
@@ -39,7 +40,8 @@ stop_one() {
       info "$name 强杀后仍存活，请手动检查：ps -o pgid= -p $pid"
       return 1
     fi
-    rm -f "$RUN_DIR/$name.pid"
+    # 模式记录（只有 web 有）随服务一起清：不留一个描述着「并不在跑的服务」的文件
+    rm -f "$RUN_DIR/$name.pid" "$RUN_DIR/$name.mode"
     return 0
   fi
 
@@ -75,6 +77,7 @@ stop_one() {
       kill -0 "$holder" 2>/dev/null && kill -KILL "$holder" 2>/dev/null || true
       ok "$name（单进程清理 PID $holder；其子进程请用 ps --ppid $holder 确认）"
     fi
+    rm -f "$RUN_DIR/$name.mode"   # 同上
     return 0
   fi
 
