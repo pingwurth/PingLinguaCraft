@@ -28,11 +28,6 @@ info() { printf '\033[1;34m[停止]\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m[已停止]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[未运行]\033[0m %s\n' "$*"; }
 
-# ---- 清掉运行模式记录（只有 web 有）：仅在确认本服务已经不在时调用 ----
-# 它只描述「正在跑的服务是什么模式」。服务其实还在（比如强杀后仍存活）时不能清——那会让随后的
-# start.sh 把它当成「模式未知」的实例
-forget_mode() { rm -f "$RUN_DIR/$1.mode"; }
-
 # ---- 停止单个服务：$1=服务名 $2=端口 $3=进程特征正则（组杀前校验用）----
 stop_one() {
   local name="$1" port="$2" pattern="$3" pid
@@ -84,7 +79,8 @@ stop_one() {
       sleep 2
       kill -0 "$holder" 2>/dev/null && kill -KILL "$holder" 2>/dev/null || true
       ok "$name（单进程清理 PID $holder；其子进程请用 ps --ppid $holder 确认）"
-      forget_mode "$name"
+      # 杀完还在（不可中断 / 无权限）就不清模式记录：服务其实没停掉
+      kill -0 "$holder" 2>/dev/null || forget_mode "$name"
     fi
     return 0
   fi

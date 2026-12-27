@@ -10,6 +10,7 @@
 # 用法：source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # start.sh / stop.sh 的「是否在运行」判定一律走 service_pid（带 PID 复用防护），不要直接用 alive_pid
 # 等服务就绪一律走 wait_service（端口应答 / 超时 / 进程先退出），不要直接用只看端口的 wait_http
+# 清运行模式记录一律走 forget_mode，且只在确认该服务已经不在之后
 # 生产构建一律走这一对：要不要建看 web_build_stale（以构建完成戳为准，不要内联判 BUILD_ID），建就用 web_build（成功才落戳）
 
 # ---- 探测占用某端口的进程 PID（无占用输出空串）----
@@ -104,6 +105,14 @@ pid_desc() { # $1=PID
   else
     echo "PID $1"
   fi
+}
+
+# ---- 清掉服务的运行模式记录（$RUN_DIR/<服务名>.mode，只有 web 有）----
+# 只在确认该服务已经不在之后调用（停掉了、或本来就不在）：它只描述「正在跑的服务是什么模式」。
+# 服务其实还在（比如强杀后仍存活）时不能清——那会让随后的 start.sh 把它当成「模式未知」的实例。
+# start.sh 的启动失败回收与 stop.sh 共用这一处
+forget_mode() { # $1=服务名
+  rm -f "$RUN_DIR/$1.mode"
 }
 
 # ---- 取进程所在进程组 ID（PGID）；进程不在时输出空串 ----
