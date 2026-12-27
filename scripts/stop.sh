@@ -28,6 +28,11 @@ info() { printf '\033[1;34m[停止]\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m[已停止]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[未运行]\033[0m %s\n' "$*"; }
 
+# ---- 进程是否已经不在：kill -0 失败，或只剩僵尸（已退出、等父进程回收）----
+is_gone() { # $1=PID
+  ! kill -0 "$1" 2>/dev/null || [[ "$(ps -o stat= -p "$1" 2>/dev/null)" == Z* ]]
+}
+
 # ---- 停止单个服务：$1=服务名 $2=端口 $3=进程特征正则（组杀前校验用）----
 stop_one() {
   local name="$1" port="$2" pattern="$3" pid
@@ -78,15 +83,19 @@ stop_one() {
       kill -TERM "$holder" 2>/dev/null || true
       sleep 2
       kill -0 "$holder" 2>/dev/null && kill -KILL "$holder" 2>/dev/null || true
-      ok "$name（单进程清理 PID $holder；其子进程请用 ps --ppid $holder 确认）"
-      # kill 是异步的：刚发完 KILL 就 kill -0，多半还查得到一个正在退出的进程。等它确实消失再清模式记录；
-      # 等不满 3 秒它还在（不可中断 / 无权限）就留着——服务其实没停掉
+      # kill 是异步的：刚发完 KILL 就 kill -0，多半还查得到一个正在退出的进程——等它确实消失再报「已停止」
       local waited=0
-      while kill -0 "$holder" 2>/dev/null && (( waited < 3 )); do
+      while ! is_gone "$holder" && (( waited < 3 )); do
         sleep 1
         waited=$((waited + 1))
       done
-      kill -0 "$holder" 2>/dev/null || forget_mode "$RUN_DIR/$name.mode"
+      if ! is_gone "$holder"; then
+        # 没停掉（不可中断 / 无权限）：不能报「已停止」，模式记录也得留着——服务其实还在
+        warn "PID $holder 未退出，模式记录已保留——请手动检查：ps -o pid,stat,cmd -p $holder"
+        return 1
+      fi
+      ok "$name（单进程清理 PID $holder；其子进程请用 ps --ppid $holder 确认）"
+      forget_mode "$RUN_DIR/$name.mode"
     fi
     return 0
   fi

@@ -63,13 +63,15 @@ cleanup_failed_spawn() { # $1=服务名
     return 0
   fi
   info "$1 健康检查失败，回收已拉起的进程组（PID $pid）..."
-  if kill_group "$pid"; then
+  # kill_group 取不到 PGID 也会返回失败——进程在上面那次检查之后自己退了（崩溃过程中并不少见），
+  # 所以失败后按进程是否还在复核一次，不能据此报「仍存活」
+  if kill_group "$pid" || [[ -z "$(alive_pid "$pidfile")" ]]; then
     # 整组确认已退出才动这两个文件
     rm -f "$pidfile"
     forget_mode "$RUN_DIR/$1.mode"
   else
     # 强杀后仍在：服务其实没停掉——PID 文件与模式记录都留着，start.sh / stop.sh 还要靠它们认出它
-    info "$1 的进程组强杀后仍存活，请手动检查：ps -o pgid= -p $pid"
+    alert "$1 的进程组强杀后仍存活，请手动检查：ps -o pgid= -p $pid（PID 文件与模式记录已保留）"
   fi
 }
 
@@ -218,9 +220,12 @@ start_web() {
   if [[ -z "$pid" ]]; then
     fail "web 进程已退出，就绪探测应答的可能是占用端口的其他进程，最近日志："
     tail -n 20 "$RUN_DIR/web.log" >&2 || true
-    # 进程确实已经不在了：PID 文件一并清掉。还活着只是命令行不像本服务（疑似 PID 复用）时留着它——事后排查的线索
-    [[ -n "$(alive_pid "$RUN_DIR/web.pid" 1)" ]] || rm -f "$RUN_DIR/web.pid"
-    forget_mode "$RUN_DIR/web.mode"
+    # 进程确实已经不在了：PID 文件与模式记录一并清掉。还活着只是命令行不像本服务（疑似 PID 复用，或特征
+    # 漂移）时两个都留着——PID 文件是事后排查的线索，模式记录此时也可能仍然准确
+    if [[ -z "$(alive_pid "$RUN_DIR/web.pid" 1)" ]]; then
+      rm -f "$RUN_DIR/web.pid"
+      forget_mode "$RUN_DIR/web.mode"
+    fi
     return 1
   fi
   ok "web 已就绪（$mode）: http://localhost:$WEB_PORT"
