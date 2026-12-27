@@ -13,6 +13,8 @@
 # 自动归档：每次审查成功后，将完整 HTML 报告归档到 ~/.pinglc/reviews/
 #           （命名：时间戳[-staged|-commit短哈希|-from分支].html），仅保留最近 ARCHIVE_KEEP 份；
 #           归档失败不影响审查结论（非致命）。
+#           --staged 的会话挂在一次性快照仓库名下，ocr session list 看不到它、ocr 也不清理它，
+#           所以报告归档成功且会话完整时顺手删掉该会话；归档失败或会话不完整时保留
 #
 # 降级原则：AI 层是「增强」而非「硬依赖」——ocr 未安装、provider 未配置、
 #           网络/模型故障、超时、结果解析失败，一律黄字提示后放行（退出码 0），
@@ -46,6 +48,8 @@
 #                           约定在后」的临时背景一次喂入——大变更给一句，agent 知道在加
 #                           功能就不会把临时简化当缺陷，误报更少
 #   OCR_ARCHIVE_DIR / OCR_ARCHIVE_KEEP    归档目录 / 保留份数
+#   OCR_SESSIONS_DIR=…      ocr 的会话存储目录（默认 ~/.opencodereview/sessions）。--staged 审查归档后会删掉
+#                           该次会话并收掉它留下的空目录，靠这个目录去找；ocr 换了数据目录时用它指路
 #
 # 前置（一次性）：
 #   npm install -g @alibaba-group/open-code-review   # 安装 ocr（本机已装）
@@ -63,6 +67,12 @@ TIMEOUT_MIN="${OCR_TIMEOUT_MIN:-10}"  # ocr 并发任务预算（分钟，可用
 # WALL_CLOCK 延后到参数解析之后再算：--from 里程碑模式会按模式放宽 TIMEOUT_MIN（见参数解析处）
 ARCHIVE_DIR="${OCR_ARCHIVE_DIR:-$HOME/.pinglc/reviews}"  # HTML 报告归档目录（遵循「一切用户数据在 ~/.pinglc/」约定）
 ARCHIVE_KEEP="${OCR_ARCHIVE_KEEP:-50}"  # 归档保留份数，超出删最旧
+# 「会话已完整结束」的状态值：渲染段据它判断结果可不可信，--staged 的会话清理据它判断能不能删——
+# 两处共用这一份，免得各写一份后口径漂移（状态为空视为可信，与渲染段一直以来的口径一致）
+OK_STATUSES="complete completed"
+# ocr 的会话存储目录（ocr 帮助文档写明的固定位置，可按上面的环境变量覆盖）：
+# --staged 清理会话时，用它找该会话留下的空目录。目录里找不到只会提示、不会误删别的东西
+SESSIONS_DIR="${OCR_SESSIONS_DIR:-$HOME/.opencodereview/sessions}"
 # 钩子环境变量剥离清单（单一来源）：pre-commit 会导出 GIT_DIR / GIT_INDEX_FILE / GIT_WORK_TREE，
 # 它们优先级高于 git -C，ocr 又会校验「能否复现当前 Git 视图」——凡调快照仓库的 git 与
 # ocr 本体一律套这层包装；对用户仓库的调用（archive / checkout-index / diff）不套
@@ -248,7 +258,7 @@ WALL_CLOCK=$((TIMEOUT_MIN * 60 + 120))
 
 # ---- 墙钟包装：timeout 是 GNU 专属，macOS 为 gtimeout（brew coreutils），都没有则不设限 ----
 REVIEW_TO=()   # 审查命令的墙钟包装
-EXPORT_TO=()   # 归档导出的短墙钟包装
+EXPORT_TO=()   # 归档导出、删除暂存区会话的短墙钟包装
 if command -v timeout >/dev/null 2>&1; then
   REVIEW_TO=(timeout "$WALL_CLOCK")
   EXPORT_TO=(timeout 60)
@@ -299,39 +309,111 @@ if ! ${REVIEW_TO[@]+"${REVIEW_TO[@]}"} "${clean_git_env[@]}" ocr review \
   exit 0
 fi
 
-# ---- 自动归档：从结果信封取 session_id，导出自包含 HTML 报告 ----
+# ---- 归档文件是否以 </html> 收尾（尾部空白不算）：只看末尾 64 字节 ----
+# 正文里出现过 </html> 不算数（被审内容本身就可能带着它）。不用 `tail | grep -q`（grep 命中即退出会让
+# tail 吃到 SIGPIPE，pipefail 下整条管道被判失败），也不用 sed 去尾部空白（窗口可能切在多字节字符中间，
+# BSD sed 遇到半截字符会直接报错，完整的报告就被误判成归档失败）——只用 bash 自己的字符串处理
+ends_with_html_tag() { # $1=文件路径；以 </html> 收尾返回 0
+  local tail64
+  tail64="$(tail -c 64 "$1" 2>/dev/null)" || return 1
+  while [[ "$tail64" == *[[:space:]] ]]; do tail64="${tail64%?}"; done
+  [[ "$tail64" == *'</html>' ]]
+}
+
+# ---- 自动归档：从结果信封取 session_id 与会话状态，导出自包含 HTML 报告 ----
 # 非致命环节：目录创建/导出任何失败只提示不改变审查结论（set -e 下须显式容错）
+# 会话状态一并取出：--staged 的会话只有在「完整结束」时才会在归档后删除（见下）。
+# 两项用「|」分隔再 read：按空白切的话，信封里没有 session_id 时会把状态值错当成 id
+# （空白分隔符开头会被吃掉，制表符也一样，所以用非空白字符）。状态不是字符串时只该影响「删不删
+# 会话」，不能连累取 session_id（str() 兜住）——否则报告都归不了档
 archive_path=""
-if session_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("session_id") or "")' "$json_file" 2>/dev/null)" \
+session_id="" session_status="" session_removed=""
+if IFS='|' read -r session_id session_status _ <<<"$(python3 -c 'import json,sys; d = json.load(open(sys.argv[1], encoding="utf-8")); print(d.get("session_id") or "", str(d.get("status") or "").lower(), sep="|")' "$json_file" 2>/dev/null)" \
    && [[ -n "$session_id" ]]; then
+  # 手动导出的命令（归档没成时打给用户，可直接复制执行）。ocr 的导出默认写到标准输出，所以指定 -o 落成文件，
+  # 免得几百 KB 的 HTML 刷满终端；放 /tmp，不弄脏仓库。
+  # --staged 的会话挂在快照仓库名下，而快照目录随脚本退出被删：ocr 只要求该路径存在，
+  # 所以先把它建回来（空目录即可）再导出、导完收掉；不带 --repo 按当前目录找，永远找不到
+  if [[ "$mode" == "staged" ]]; then
+    manual_export="mkdir -p '$snap_dir' && ocr session export --repo '$snap_dir' '$session_id' -o '/tmp/$session_id.html'; rmdir '$snap_dir'"
+  else
+    manual_export="ocr session export '$session_id' -o '/tmp/$session_id.html'"
+  fi
+  # 这个会话的存储位置（ocr 按仓库路径转写目录名，不去猜它）：删完会话后好把它留下的目录收掉。
+  # 会话 id 是 UUID，正常只有一个匹配；同名的不止一个时不猜是哪个
+  session_files="$(find "$SESSIONS_DIR" -type f -name "$session_id.jsonl" 2>/dev/null || true)"
+  session_file="$session_files"
+  [[ "$session_file" != *$'\n'* ]] || session_file=""
   if ! mkdir -p "$ARCHIVE_DIR" 2>/dev/null; then
-    warn "归档目录不可创建（$ARCHIVE_DIR），跳过归档（不影响审查结论）"
+    # 归档没成，--staged 的会话也就不会清理（见下）：把导出命令一并给出，别让它在后台悄悄堆积
+    warn "归档目录不可创建（$ARCHIVE_DIR），跳过归档（不影响审查结论），可手动导出：$manual_export"
   else
     # 文件名带 PID 防同秒碰撞（批量提交时两次审查落在同一秒会互相截断）
     archive_path="$ARCHIVE_DIR/$(date +%Y%m%d-%H%M%S)-$$${archive_tag}.html"
-    # 导出必须在快照目录还在时做（它由 EXIT trap 清理）：ocr 只要该路径存在就能定位会话
-    if ${EXPORT_TO[@]+"${EXPORT_TO[@]}"} "${clean_git_env[@]}" ocr session export ${export_repo[@]+"${export_repo[@]}"} "$session_id" >"$archive_path" 2>/dev/null; then
+    # 导出必须在快照目录还在时做（它由 EXIT trap 清理）：ocr 只要该路径存在就能定位会话。
+    # 「导出退出 0、文件非空、且以 </html> 收尾」才算归档成功——退出码只说明进程正常结束，
+    # 不保证写出了完整内容（会话随后可能被删，留一份半截报告就什么都没有了）
+    if ${EXPORT_TO[@]+"${EXPORT_TO[@]}"} "${clean_git_env[@]}" ocr session export ${export_repo[@]+"${export_repo[@]}"} "$session_id" >"$archive_path" 2>/dev/null \
+       && [[ -s "$archive_path" ]] && ends_with_html_tag "$archive_path"; then
       # 按修改时间保留最近 ARCHIVE_KEEP 份，删除更旧归档（|| true 防空目录 glob 失败触发 set -e）
       ls -1t "$ARCHIVE_DIR"/*.html 2>/dev/null | tail -n +"$((ARCHIVE_KEEP + 1))" | while read -r f; do rm -f "$f"; done || true
+      # --staged 的会话挂在一次性快照仓库名下：ocr session list 看不到它，ocr 自己也不清理，
+      # 每提交一次就在会话存储目录下多留一个目录（曾积到 121 个、1 GB）。
+      # 走到这里报告已经完整归档；会话也是完整结束的才没有保留价值，这时才删。删不掉只提示，不影响审查结论。
+      # 归档有效在上面判过，这里再写一次：删除的前提条件写全在删除的地方，不靠外层分支隐式保证
+      if [[ "$mode" == "staged" && -s "$archive_path" ]] \
+         && [[ -z "$session_status" || " $OK_STATUSES " == *" $session_status "* ]]; then
+        # 与上面的导出同一写法：带 --repo 指向快照仓库（此刻它还在）
+        if ${EXPORT_TO[@]+"${EXPORT_TO[@]}"} "${clean_git_env[@]}" ocr session rm --yes ${export_repo[@]+"${export_repo[@]}"} "$session_id" >/dev/null 2>&1; then
+          session_removed=1
+          if [[ -z "$session_file" ]]; then
+            if [[ -n "$session_files" ]]; then
+              warn "同名会话文件不止一个，不猜是哪个、目录未收：$(printf '%s' "$session_files" | tr '\n' ' ')"
+            else
+              # 删会话本身不靠这份定位，收空目录才靠它：找不到就明说，别让目录重新悄悄堆积
+              warn "没找到本次审查的会话文件，它所在的空目录可能留在 $SESSIONS_DIR 下（ocr 的会话存储布局变了？）"
+            fi
+          fi
+          # ocr 只删会话文件、不删目录：把它留下的空目录一并收掉。rmdir 对非空目录无效；
+          # 会话存储根目录本身永不删（万一哪天 ocr 把会话文件直接放在根目录下）。
+          # 收不掉就明说——否则目录重新悄悄堆积时，文末那行「审查会话已删除」反而像一切正常
+          if [[ -n "$session_file" && "$(dirname "$session_file")" != "$SESSIONS_DIR" ]]; then
+            rmdir "$(dirname "$session_file")" 2>/dev/null || true
+            if [[ -d "$(dirname "$session_file")" ]]; then
+              warn "会话文件已删，但目录 $(dirname "$session_file") 没能收掉（里面还有别的文件？），可能需要手动清理"
+            fi
+          fi
+        else
+          # 手动清理的提示只按 id（实测可用：ocr 跨仓库查找会话）——那时快照目录已随脚本退出被删，带 --repo 反而要求它存在
+          warn "审查会话 $session_id 未能删除（不影响审查结论），可手动清理：ocr session rm --yes '$session_id'"
+        fi
+      elif [[ "$mode" == "staged" ]]; then
+        # 会话没有完整结束（中断 / 部分完成）：留着排查、续跑——但得说出来，否则又是一个悄悄留下的目录。
+        # 看完记得删，不然每次中断都会多留一个
+        warn "审查会话没有完整结束（status=${session_status:-未知}），已保留${session_file:+在 $(dirname "$session_file")}，报告照常归档；排查完可删：ocr session rm --yes '$session_id'"
+      fi
     else
       rm -f "$archive_path"
       archive_path=""
-      # --staged 的会话挂在快照仓库名下，而快照目录随脚本退出被删：ocr 只要求该路径存在，
-      # 所以导出前先把它建回来（空目录即可）；不带 --repo 按当前目录找，永远找不到
-      if [[ "$mode" == "staged" ]]; then
-        manual_export="mkdir -p '$snap_dir' && ocr session export --repo '$snap_dir' $session_id"
-      else
-        manual_export="ocr session export $session_id"
-      fi
       warn "HTML 报告归档失败（不影响审查结论），可手动导出：$manual_export"
     fi
   fi
 fi
 
+# 超长发现的完整内容去哪里看，随归档结果而定（交给下面的渲染段打印）：
+# 归档了指向归档文件；没归档但确实有会话，指向上面的手动导出提示——提示打在发现列表之前，是「上面」不是「文末」
+if [[ -n "$archive_path" ]]; then
+  full_hint="完整内容见归档报告：$archive_path"
+elif [[ -n "$session_id" ]]; then
+  full_hint="本次报告未归档，完整内容按上面「可手动导出」提示里的命令导出后查看"
+else
+  full_hint="本次报告未归档"
+fi
+
 # ---- 解析结果（python3；退出码约定：0=放行 1=有阻断级发现 2=解析异常）----
 # 临时关闭 set -e 以显式捕获 python 退出码
 set +e
-python3 - "$json_file" "$BLOCK_SEVERITIES" >"$render_file" <<'PYEOF'
+python3 - "$json_file" "$BLOCK_SEVERITIES" "$OK_STATUSES" "$full_hint" >"$render_file" <<'PYEOF'
 import json
 import sys
 
@@ -344,6 +426,7 @@ except Exception as exc:  # JSON 缺失/损坏 → 交由外层降级放行
     sys.exit(2)
 
 block = {s.strip().lower() for s in sys.argv[2].split() if s.strip()}
+ok_statuses = {s.strip().lower() for s in sys.argv[3].split() if s.strip()}
 sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 sev_icon = {"critical": "🔴", "high": "🟠", "medium": "🟡", "low": "⚪"}
 cat_zh = {
@@ -356,10 +439,11 @@ comments = data.get("comments") or []
 summary = data.get("summary") or {}
 blocked = [c for c in comments if (c.get("severity") or "").lower() in block]
 
-# 会话状态非 complete（中断/失败/部分完成）→ 结果不可信：退出码 2 交由外层降级放行，
-# 绝不把「审查没跑完」报告成「无阻断级发现」的绿灯
-status = (data.get("status") or "").lower()
-if status and status not in ("complete", "completed"):
+# 会话状态不在 OK_STATUSES 里（中断/失败/部分完成）→ 结果不可信：退出码 2 交由外层降级放行，
+# 绝不把「审查没跑完」报告成「无阻断级发现」的绿灯。状态为空按可信处理；不是字符串时只当它认不出，
+# 别让这一步自己崩掉（崩了会被当成「存在阻断级发现」）
+status = str(data.get("status") or "").lower()
+if status and status not in ok_statuses:
     print(f"—— 会话状态异常（status={status}），结果不完整，本次按「无法判定」放行")
     sys.exit(2)
 
@@ -376,7 +460,8 @@ for c in sorted(comments, key=lambda c: sev_rank.get((c.get("severity") or "").l
     content = (c.get("content") or "").strip().replace("\n", "\n   ")
     print(f"   {content[:600]}")
     if len(content) > 600:
-        print("   ……（完整内容：ocr session list 查看）")
+        # 第 4 个参数：完整内容去哪里看的一句话（上面按归档结果拼好的）
+        print(f"   ……（{sys.argv[4]}）")
 
 print(f"—— 共审查 {summary.get('files_reviewed', '?')} 个文件，"
       f"发现 {len(comments)} 条（阻断级 {len(blocked)}），"
@@ -391,13 +476,13 @@ set -e
 case "$parse_rc" in
   0)
     cat "$render_file"
-    [[ -n "$archive_path" ]] && info "报告已归档: $archive_path"
+    [[ -n "$archive_path" ]] && info "报告已归档: $archive_path${session_removed:+（审查会话已删除）}"
     info "AI 审查通过：无阻断级发现（中低级提醒见上，可自行斟酌处理）"
     exit 0
     ;;
   1)
     cat "$render_file"
-    [[ -n "$archive_path" ]] && info "报告已归档: $archive_path"
+    [[ -n "$archive_path" ]] && info "报告已归档: $archive_path${session_removed:+（审查会话已删除）}"
     fail "存在阻断级发现（${BLOCK_SEVERITIES}），提交被阻止"
     fail "→ 修复后重新提交；或 git commit --no-verify / SKIP_AI=1 强行通过（慎用）"
     exit 1
