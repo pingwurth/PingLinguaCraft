@@ -58,7 +58,7 @@ fail() { printf '\033[1;31m[失败]\033[0m %s\n' "$*" >&2; }
 # 该核对哪一组了。spawn_group 以 setsid 拉起服务，组长 PID 就是进程组号；它是本次启动刚拿到的，
 # 也没有「PID 文件是上次留下的、PID 已被复用」的问题
 cleanup_failed_spawn() { # $1=服务名  $2=组长 PID  $3=进程特征正则
-  local pidfile="$RUN_DIR/$1.pid" pid="$2"
+  local pidfile="$RUN_DIR/$1.pid" pid="$2" why
   if [[ ! "$pid" =~ ^[1-9][0-9]*$ ]] || ! group_alive "$pid"; then
     # 整组都已经不在（如启动即退出）：PID 文件与模式记录随服务一起清，留着的话它们描述的是一个并不在跑的服务
     rm -f "$pidfile"
@@ -68,16 +68,19 @@ cleanup_failed_spawn() { # $1=服务名  $2=组长 PID  $3=进程特征正则
   info "$1 健康检查失败，回收已拉起的进程组（PID $pid）..."
   # 组长还活着时走 lib.sh 的 kill_group（TERM → 最长 10 秒 → KILL）；组长已经先退、组里只剩子 / 孙进程时，
   # 它查不到进程组号、什么都不做就返回失败——这时按进程组号直接补一轮 KILL，动手前先确认组里确实
-  # 还有命令行像本服务的进程
+  # 还有命令行像本服务的进程（一个都没有就不动：宁可不杀，也不按组号误伤）
   kill_group "$pid" || { group_has_match "$pid" "$3" && kill -KILL -- "-$pid" 2>/dev/null || true; }
-  # KILL 是异步的：给正在退出的进程一点时间，再以「整组已经没有成员」为准
-  if group_alive "$pid"; then sleep 1; fi
+  # KILL 是异步的，成员退出后回收也可能慢：最多等 3 秒，再以「整组已经没有成员」为准（group_alive，僵尸不算）
+  for _ in 1 2 3; do group_alive "$pid" || break; sleep 1; done
   if ! group_alive "$pid"; then
     rm -f "$pidfile"
     forget_mode "$RUN_DIR/$1.mode"
   else
-    # 强杀后仍在：服务其实没停掉——说不准它停没停，运行模式记录就不清，start.sh / stop.sh 还要靠它认出它
-    alert "$1 的进程组强杀后仍存活，请手动检查：ps -eo pid,pgid,stat,cmd | awk '\$2==$pid'（未确认已停，运行模式记录不清）"
+    # 没确认已停，运行模式记录不清（start.sh / stop.sh 还要靠它认出它）。剩下的成员按「像不像本服务」分开说：
+    # 像的是强杀后仍存活；一个都不像，说明补杀那一轮根本没发出（防按组号误伤），不是「杀了没杀死」
+    why="的进程组强杀后仍存活"
+    group_has_match "$pid" "$3" || why="的进程组里只剩无法确认为本服务的进程，没按组号强杀"
+    alert "$1 $why，请手动检查：ps -eo pid,pgid,stat,cmd | awk '\$2==$pid'（未确认已停，运行模式记录不清）"
   fi
 }
 

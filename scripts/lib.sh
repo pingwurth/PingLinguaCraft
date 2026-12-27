@@ -11,6 +11,7 @@
 # start.sh / stop.sh 的「是否在运行」判定一律走 service_pid（带 PID 复用防护），不要直接用 alive_pid
 # 等服务就绪一律走 wait_service（端口应答 / 超时 / 进程先退出），不要直接用只看端口的 wait_http
 # 清运行模式记录一律走 forget_mode，且只在确认该服务已经不在之后
+# 「这一组停了没有」一律问 group_alive（kill_group 内部也是它），不要直接 kill -0 -- -PGID：那样会把僵尸算成还在
 # 生产构建一律走这一对：要不要建看 web_build_stale（以构建完成戳为准，不要内联判 BUILD_ID），建就用 web_build（成功才落戳）
 
 # ---- 探测占用某端口的进程 PID（无占用输出空串）----
@@ -71,7 +72,8 @@ WEB_PATTERN='next-server|next dev|next start|@pinglc/web|(^|/| )pnpm(\.cjs|\.js)
 # 会把无关进程当成「已在运行」（start.sh 误报跳过、status 跟着被骗）。这里补上命令行
 # 校验：不匹配则告警并丢弃 PID 文件（不终止该进程），输出空串——调用方按「未运行」继续。
 # 告警走 stderr，不污染 $(...) 捕获；无 procfs 的平台 pid_matches 恒真，等价于 alive_pid
-# 第 4 参 keep=1：只判定、不删文件（给只读的 status 用；PID 文件由随后的 start / stop 丢弃）
+# 第 4 参 keep=1：只判定、不删文件——只读的 status；刚拉起服务的 start.sh / dev-https.sh（进程还活着却认不上时，
+# PID 文件是事后找到它的唯一线索）；stop.sh 遇上「说不准本服务在不在」的进程（那时 PID 文件与模式记录都不动）
 service_pid() { # $1=PID 文件路径  $2=进程特征正则  $3=服务名（告警用）  [$4=keep]
   local pf="$1" pattern="$2" name="$3" keep="${4:-0}" p
   # 读文件 + 纯数字校验 + kill -0 探活全在 alive_pid 单一路径（keep 控制是否删失效文件）
@@ -81,7 +83,7 @@ service_pid() { # $1=PID 文件路径  $2=进程特征正则  $3=服务名（告
     return 0
   fi
   if [[ "$keep" == "1" ]]; then
-    printf '[失效] %s PID 文件指向的进程（%s）命令行不匹配本服务（疑似 PID 复用）；下次 start / stop 时丢弃\n' "$name" "$p" >&2
+    printf '[失效] %s PID 文件指向的进程（%s）命令行不匹配本服务（疑似 PID 复用），PID 文件保留\n' "$name" "$p" >&2
   else
     printf '[失效] %s PID 文件指向的进程（%s）命令行不匹配本服务（疑似 PID 复用），丢弃 PID 文件\n' "$name" "$p" >&2
     rm -f "$pf"
@@ -122,45 +124,61 @@ pgid_of() { # $1=PID
 }
 
 # ---- 按进程组终止：TERM 优雅 → 最长 10s → KILL 强杀；确认退出返回 0 ----
-# 按组（负 PGID）整体终止，连带清理 pnpm/uv 派生的子进程，不留孤儿
+# 按组（负 PGID）整体终止，连带清理 pnpm/uv 派生的子进程，不留孤儿。
+# 「整组退了没有」一律问 group_alive（僵尸不算成员）：只用 kill -0 -- -PGID 的话，一组只剩等父进程回收的
+# 僵尸时会白等 10 秒，强杀之后还报「没停掉」
 kill_group() { # $1=PID（以该进程所在 PGID 为目标）
   local pid="$1" pgid waited=0
   pgid="$(pgid_of "$pid")"
   [[ -n "$pgid" ]] || return 1
   kill -TERM -- "-$pgid" 2>/dev/null || true
   while (( waited < 10 )); do
-    kill -0 -- "-$pgid" 2>/dev/null || return 0
+    group_alive "$pgid" || return 0
     sleep 1
     waited=$((waited + 1))
   done
   kill -KILL -- "-$pgid" 2>/dev/null || true
   sleep 1
-  kill -0 -- "-$pgid" 2>/dev/null && return 1 || return 0
+  group_alive "$pgid" && return 1 || return 0
 }
 
-# ---- 进程组是否还有成员（僵尸也算）：$1=进程组号 ----
-# 「这一组停了没有」要看整组，不能只看组长：组长先退了、子 / 孙进程还占着端口的情况是有的。
-# 负进程组号 + 0 号信号只做存在性检查，不改动任何进程
-group_alive() { # $1=进程组号；还有成员返回 0
-  kill -0 -- "-$1" 2>/dev/null
-}
-
-# ---- 进程组里是否还有命令行像本服务的成员：$1=进程组号  $2=进程特征正则 ----
-# 组长已经不在时，kill_group 查不到进程组号、动不了剩下的成员；要直接按组号终止，先过这一道——
-# 同 stop.sh 的组杀一样，负 PID 组杀前必须有命令行校验，防组长 PID 被系统复用给无关进程组后误伤。
-# 无 procfs 的平台无从校验，恒不命中（调用方按「无法确认」处理，不去动它）
-group_has_match() { # $1=进程组号  $2=进程特征正则；有则返回 0
-  [[ -d /proc ]] || return 1
+# ---- 进程组里还没被回收的成员：$1=进程组号，逐行输出成员 PID ----
+# 僵尸（已退出、只等父进程回收）不算成员，与 stop.sh 判断单个进程的 is_gone 同一个口径：端口、文件这些资源
+# 在退出那一刻就都放掉了，僵尸只占着一个进程号。没有 procfs 的平台列不出来（什么都不输出），调用方自己兜底
+group_pids() { # $1=进程组号
+  [[ "$1" =~ ^[1-9][0-9]*$ && -d /proc ]] || return 0
   local f line rest p
   for f in /proc/[0-9]*/stat; do
     read -r line 2>/dev/null < "$f" || continue
     # comm 字段可能含空格和括号（如 "next-server (v15.5.29)"）：截到最后一个 ") " 之后，
     # 再去掉 state、ppid 两列，开头就是进程组号
     rest="${line##*) }"
-    [[ "${rest#* * }" == "$1 "* ]] || continue
-    p="${f#/proc/}"; p="${p%/stat}"
-    pid_matches "$p" "$2" && return 0
+    [[ "${rest#* * }" == "$1 "* && "${rest%% *}" != Z ]] || continue
+    p="${f#/proc/}"
+    echo "${p%/stat}"
   done
+}
+
+# ---- 进程组是否还有成员：$1=进程组号 ----
+# 「这一组停了没有」要看整组，不能只看组长：组长先退了、子 / 孙进程还占着端口的情况是有的。
+# 入参先过纯数字校验（与 alive_pid 同一口径）：防「0」之类异常值——kill -0 -- -0 查的是调用方自己的进程组，恒真。
+# 负进程组号 + 0 号信号只做存在性检查，不改动任何进程；它把僵尸也算在内，所以查得到组时再逐个看成员。
+# 没有 procfs 就只能信 kill -0：分不出僵尸，按「还在」处理——宁可多等几秒、多报一次没停掉。
+# （kill -0 对别的用户的进程组会因无权限而失败，也就判成「不在」：那不是本脚本管的服务，本来也不去动它）
+group_alive() { # $1=进程组号；还有没被回收的成员返回 0
+  [[ "$1" =~ ^[1-9][0-9]*$ ]] || return 1
+  kill -0 -- "-$1" 2>/dev/null || return 1
+  [[ -d /proc ]] || return 0
+  [[ -n "$(group_pids "$1")" ]]
+}
+
+# ---- 进程组里是否还有命令行像本服务的成员：$1=进程组号  $2=进程特征正则 ----
+# 组长已经不在时，kill_group 查不到进程组号、动不了剩下的成员；要直接按进程组号终止，先过这一道——
+# 同 stop.sh 的组杀一样，负 PID 组杀前必须有命令行校验，防组长 PID 被系统复用给无关进程组后误伤。
+# 无 procfs 的平台无从校验，恒不命中（调用方按「无法确认」处理，不去动它）
+group_has_match() { # $1=进程组号  $2=进程特征正则；有则返回 0
+  local p
+  while read -r p; do pid_matches "$p" "$2" && return 0; done < <(group_pids "$1")
   return 1
 }
 
