@@ -55,17 +55,22 @@ fail() { printf '\033[1;31m[失败]\033[0m %s\n' "$*" >&2; }
 
 # ---- 启动失败回收：按进程组终止刚拉起的进程，确认已停后清理 PID 文件与模式记录 ----
 cleanup_failed_spawn() { # $1=服务名
-  local pid
-  pid="$(alive_pid "$RUN_DIR/$1.pid")"
-  if [[ -n "$pid" ]]; then
-    info "$1 健康检查失败，回收已拉起的进程组（PID $pid）..."
-    kill_group "$pid" || true
-    rm -f "$RUN_DIR/$1.pid"
-    # 强杀后组长还在：服务其实没停掉，模式记录得留着（它仍然准确）
-    kill -0 "$pid" 2>/dev/null && return 0
+  local pidfile="$RUN_DIR/$1.pid" pid
+  pid="$(alive_pid "$pidfile")"
+  if [[ -z "$pid" ]]; then
+    # 进程已经不在（如启动即退出）：模式记录随服务一起清，留着的话它描述的是一个并不在跑的服务
+    forget_mode "$RUN_DIR/$1.mode"
+    return 0
   fi
-  # 模式记录（只有 web 有）随服务一起清：留着的话它描述的是一个并不在跑的服务
-  forget_mode "$1"
+  info "$1 健康检查失败，回收已拉起的进程组（PID $pid）..."
+  if kill_group "$pid"; then
+    # 整组确认已退出才动这两个文件
+    rm -f "$pidfile"
+    forget_mode "$RUN_DIR/$1.mode"
+  else
+    # 强杀后仍在：服务其实没停掉——PID 文件与模式记录都留着，start.sh / stop.sh 还要靠它们认出它
+    info "$1 的进程组强杀后仍存活，请手动检查：ps -o pgid= -p $pid"
+  fi
 }
 
 # ---- 就绪等待失败的报错：区分「进程已退出」与「超时」，并带出日志尾（超时文案沿用改造前的写法，用例按它断言）----
@@ -215,7 +220,7 @@ start_web() {
     tail -n 20 "$RUN_DIR/web.log" >&2 || true
     # 进程确实已经不在了：PID 文件一并清掉。还活着只是命令行不像本服务（疑似 PID 复用）时留着它——事后排查的线索
     [[ -n "$(alive_pid "$RUN_DIR/web.pid" 1)" ]] || rm -f "$RUN_DIR/web.pid"
-    forget_mode web
+    forget_mode "$RUN_DIR/web.mode"
     return 1
   fi
   ok "web 已就绪（$mode）: http://localhost:$WEB_PORT"

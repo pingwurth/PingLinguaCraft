@@ -42,7 +42,7 @@ stop_one() {
       return 1
     fi
     rm -f "$RUN_DIR/$name.pid"
-    forget_mode "$name"
+    forget_mode "$RUN_DIR/$name.mode"
     return 0
   fi
 
@@ -58,7 +58,7 @@ stop_one() {
   if [[ -n "$holder" ]]; then
     if ! pid_matches "$holder" "$pattern"; then
       warn "端口 $port 被 PID $holder 占用但特征不匹配（非本脚本管理的服务），不动它——请自行确认后处理"
-      forget_mode "$name"   # 占用者不是本服务：本服务确实不在
+      forget_mode "$RUN_DIR/$name.mode"   # 占用者不是本服务：本服务确实不在
       return 0
     fi
     leader="$(pgid_of "$holder")"
@@ -68,7 +68,7 @@ stop_one() {
       info "$name 无 PID 文件，端口 $port 被 PID $holder 占用（组长命令行命中本服务特征），按组终止 ..."
       if kill_group "$holder"; then
         ok "$name（按端口清理 PID $holder）"
-        forget_mode "$name"
+        forget_mode "$RUN_DIR/$name.mode"
       else
         warn "PID $holder 强杀后仍存活，请手动检查"
         return 1
@@ -79,14 +79,20 @@ stop_one() {
       sleep 2
       kill -0 "$holder" 2>/dev/null && kill -KILL "$holder" 2>/dev/null || true
       ok "$name（单进程清理 PID $holder；其子进程请用 ps --ppid $holder 确认）"
-      # 杀完还在（不可中断 / 无权限）就不清模式记录：服务其实没停掉
-      kill -0 "$holder" 2>/dev/null || forget_mode "$name"
+      # kill 是异步的：刚发完 KILL 就 kill -0，多半还查得到一个正在退出的进程。等它确实消失再清模式记录；
+      # 等不满 3 秒它还在（不可中断 / 无权限）就留着——服务其实没停掉
+      local waited=0
+      while kill -0 "$holder" 2>/dev/null && (( waited < 3 )); do
+        sleep 1
+        waited=$((waited + 1))
+      done
+      kill -0 "$holder" 2>/dev/null || forget_mode "$RUN_DIR/$name.mode"
     fi
     return 0
   fi
 
   warn "$name（本机无运行实例）"
-  forget_mode "$name"
+  forget_mode "$RUN_DIR/$name.mode"
 }
 
 # ---- 查看运行状态 ----
