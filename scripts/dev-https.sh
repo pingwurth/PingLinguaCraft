@@ -145,7 +145,7 @@ UPSTREAM_PID_FILE="$RUN_DIR/dev-https-upstream.pid"
 upstream_pid() { service_pid "$UPSTREAM_PID_FILE" "$WEB_PATTERN" upstream 1; }
 cleanup() {
   local pid
-  # 真正执行 kill 的是这里，所以必须带命令行校验：PID 被系统复用给无关进程时，只做 kill -0 的
+  # 真正执行 kill 的是这里，所以必须带命令行校验：PID 被系统复用给无关进程时，不看命令行的
   # alive_pid 会把它当成上游，整组误杀
   pid="$(upstream_pid)"
   if [[ -n "$pid" ]]; then
@@ -177,7 +177,7 @@ if (( rc != 0 )); then
 fi
 # 端口应答只证明「有人应答」：spawn 之后端口若被抢占，应答的可能是占用者而上游已退出——以自身进程
 # 存活为准（upstream_pid，与 EXIT trap 的回收同一判据）：PID 被系统复用给无关进程时，
-# 只做 kill -0 的 alive_pid 会把它当成上游还活着
+# 不看命令行的 alive_pid 会把它当成上游还活着
 if [[ -z "$(upstream_pid)" ]]; then
   echo "上游进程不在了，就绪探测应答的可能是占用 $UPSTREAM_PORT 的其他进程，最近日志：" >&2
   tail -n 20 "$RUN_DIR/dev-https-upstream.log" >&2 || true

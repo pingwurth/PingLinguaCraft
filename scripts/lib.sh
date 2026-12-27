@@ -12,6 +12,7 @@
 # 等服务就绪一律走 wait_service（端口应答 / 超时 / 进程先退出），不要直接用只看端口的 wait_http
 # 清运行模式记录一律走 forget_mode，且只在确认该服务已经不在之后
 # 「这一组停了没有」一律问 group_alive（kill_group 内部也是它），不要直接 kill -0 -- -PGID：那样会把僵尸算成还在
+# 「这个进程还在不在」一律问 pid_running（alive_pid 内部也是它），不要直接 kill -0：同样会把僵尸算成还在
 # 生产构建一律走这一对：要不要建看 web_build_stale（以构建完成戳为准，不要内联判 BUILD_ID），建就用 web_build（成功才落戳）
 
 # ---- 探测占用某端口的进程 PID（无占用输出空串）----
@@ -27,13 +28,24 @@ port_pid() { # $1=端口号
   echo "$pid"
 }
 
-# ---- 校验 PID 文件：内容为正整数且进程仍存活则输出 PID，否则清理失效文件 ----
+# ---- 进程是否还在运行：发得出 0 号信号，且不是僵尸（已退出、只等父进程回收）----
+# 僵尸算不在：端口、文件这些资源在退出那一刻就都放掉了，它只占着一个进程号。只看 kill -0 的话僵尸也算「还在」，
+# 于是服务早就退了，外面还当它是活的：wait_service 把时限等满、PID 文件被当成线索留着、还被报一条「命令行不匹配」。
+# ps 取不到状态时（没有 ps，或进程恰好在这两步之间没了）退回只看 kill -0——与改造前一样，不多不少
+pid_running() { # $1=PID；还在运行返回 0
+  kill -0 "$1" 2>/dev/null || return 1
+  local state
+  state="$(ps -o stat= -p "$1" 2>/dev/null | tr -d '[:space:]' || true)"
+  if [[ -z "$state" ]]; then kill -0 "$1" 2>/dev/null; else [[ "$state" != Z* ]]; fi
+}
+
+# ---- 校验 PID 文件：内容为正整数、且进程还在运行（僵尸算不在）则输出 PID，否则清理失效文件 ----
 # 内容必须为纯数字且 > 1（防「0」之类异常值：kill -0 0 恒真、负 PID 组杀会指向自身）
 alive_pid() { # $1=PID 文件路径  [$2=keep] keep=1 只判定、不删文件（status 只读路径用）
   local pf="$1" keep="${2:-0}" p
   [[ -f "$pf" ]] || return 0
   p="$(cat "$pf" 2>/dev/null | tr -d '[:space:]')"
-  if [[ "$p" =~ ^[1-9][0-9]*$ ]] && kill -0 "$p" 2>/dev/null; then
+  if [[ "$p" =~ ^[1-9][0-9]*$ ]] && pid_running "$p"; then
     echo "$p"
   else
     [[ "$keep" == "1" ]] || rm -f "$pf"
@@ -67,8 +79,8 @@ readonly ENGINE_PORT=8765
 ENGINE_PATTERN='uvicorn|(^|/)uv( |$)'
 WEB_PATTERN='next-server|next dev|next start|@pinglc/web|(^|/| )pnpm(\.cjs|\.js)?( |$)(.* )?dev( |$)'
 
-# ---- 取服务的有效 PID：PID 文件在、进程存活、且命令行命中本服务特征才输出 PID ----
-# alive_pid 只做 kill -0 探活：机器重启后 PID 文件残留、PID 又被系统分给别的进程时，
+# ---- 取服务的有效 PID：PID 文件在、进程还在运行、且命令行命中本服务特征才输出 PID ----
+# alive_pid 只看进程在不在、不看命令行：机器重启后 PID 文件残留、PID 又被系统分给别的进程时，
 # 会把无关进程当成「已在运行」（start.sh 误报跳过、status 跟着被骗）。这里补上命令行
 # 校验：不匹配则告警并丢弃 PID 文件（不终止该进程），输出空串——调用方按「未运行」继续。
 # 告警走 stderr，不污染 $(...) 捕获；无 procfs 的平台 pid_matches 恒真，等价于 alive_pid
@@ -76,7 +88,7 @@ WEB_PATTERN='next-server|next dev|next start|@pinglc/web|(^|/| )pnpm(\.cjs|\.js)
 # PID 文件是事后找到它的唯一线索）；stop.sh 遇上「说不准本服务在不在」的进程（那时 PID 文件与模式记录都不动）
 service_pid() { # $1=PID 文件路径  $2=进程特征正则  $3=服务名（告警用）  [$4=keep]
   local pf="$1" pattern="$2" name="$3" keep="${4:-0}" p
-  # 读文件 + 纯数字校验 + kill -0 探活全在 alive_pid 单一路径（keep 控制是否删失效文件）
+  # 读文件 + 纯数字校验 + 探活（pid_running）全在 alive_pid 单一路径（keep 控制是否删失效文件）
   p="$(alive_pid "$pf" "$keep")"
   if [[ -z "$p" ]] || pid_matches "$p" "$pattern"; then
     echo "$p"
@@ -143,7 +155,7 @@ kill_group() { # $1=PID（以该进程所在 PGID 为目标）
 }
 
 # ---- 进程组里还没被回收的成员：$1=进程组号，逐行输出成员 PID ----
-# 僵尸（已退出、只等父进程回收）不算成员，与 stop.sh 判断单个进程的 is_gone 同一个口径：端口、文件这些资源
+# 僵尸（已退出、只等父进程回收）不算成员，与 pid_running 判断单个进程是同一个口径：端口、文件这些资源
 # 在退出那一刻就都放掉了，僵尸只占着一个进程号。没有 procfs 的平台列不出来（什么都不输出），调用方自己兜底
 group_pids() { # $1=进程组号
   [[ "$1" =~ ^[1-9][0-9]*$ && -d /proc ]] || return 0
@@ -208,7 +220,7 @@ wait_http() { # $1=探测 URL  $2=最长等待秒数
 # wait_http 只看端口：服务进程启动后即退出时（产物损坏、端口被占、配置错误……），它不认识这件事，
 # 会把剩下的时限等满才报「N 秒内未就绪」。这里把探测放到后台，前台每 0.2 秒看一眼 $2 指向的进程：
 # 一退出就收掉探测、以 2 返回，调用方立刻报「进程已退出」并带出日志。
-# $2 的 PID 文件由 spawn_group 写入（它返回前已确认文件落盘）；进程不在时 alive_pid 会顺手删掉失效文件
+# $2 的 PID 文件由 spawn_group 写入（它返回前已确认文件落盘）；进程不在时（含只剩僵尸）alive_pid 会顺手删掉失效文件
 wait_service() { # $1=探测 URL  $2=PID 文件  $3=最长等待秒数；0=就绪  1=超时  2=服务进程已退出
   local url="$1" pidfile="$2" limit="$3" probe
   wait_http "$url" "$limit" &

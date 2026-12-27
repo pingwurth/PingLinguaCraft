@@ -16,7 +16,7 @@ import { createServer as createTcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { LIB } from './lib-test-helpers.mjs';
+import { LIB, freePort } from './lib-test-helpers.mjs';
 
 /** wait_http 有 curl 用 curl，没有则回退 /dev/tcp 连通性探测（一连上就算就绪）——依赖「连上但不应答」的用例只在有 curl 时成立 */
 const HAS_CURL = spawnSync('bash', ['-c', 'command -v curl >/dev/null 2>&1']).status === 0;
@@ -54,20 +54,6 @@ function waitService(url, pidfile, limitSeconds) {
     });
   });
 }
-
-/**
- * 取一个当前没人监听的端口：先自己监听拿到端口号，再关掉
- * @returns {Promise<number>}
- */
-const freePort = () =>
-  new Promise((resolve, reject) => {
-    const server = createTcpServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
 
 test('wait_service：服务进程已退出 → 立刻以 2 返回，不等满时限；失效的 PID 文件顺手清掉', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pinglc-wait-service-'));

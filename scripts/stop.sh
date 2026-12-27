@@ -39,27 +39,15 @@ fail() { printf '\033[1;31m[失败]\033[0m %s\n' "$*" >&2; }
 # 不能用 [未运行]——同一件事只给一个结论，两行标签相反的话读的人不知道信哪句
 alert() { printf '\033[1;33m[警告]\033[0m %s\n' "$*" >&2; }
 
-# ---- 进程是否已经不在：kill -0 失败，或只剩僵尸（已退出、等父进程回收）----
-is_gone() { # $1=PID
-  ! kill -0 "$1" 2>/dev/null || [[ "$(ps -o stat= -p "$1" 2>/dev/null | tr -d '[:space:]' || true)" == Z* ]]
-}
-
 # ---- 停止单个服务：$1=服务名 $2=端口 $3=进程特征正则（组杀前校验用）----
 stop_one() {
   local name="$1" port="$2" pattern="$3" pid file_pid was_alive="" kept="PID 文件"
   # 只有 web 有运行模式记录（engine 没有这个文件）：提示里「什么没动」按服务名说
   [[ "$name" != web ]] || kept="PID 文件和运行模式记录"
-  # 先看 PID 文件指向的进程是否还在（僵尸算已经退出，与 is_gone 同一口径）。还在、只是命令行不像本服务时
-  # （疑似 PID 复用，或特征漂移）说不准本服务在不在——那就什么都不删：service_pid 默认会丢弃这种 PID 文件，
-  # 所以把 keep 一并传给它（进程已经不在的照旧丢弃）
-  file_pid="$(alive_pid "$RUN_DIR/$name.pid" 1)"
-  if [[ -n "$file_pid" ]] && is_gone "$file_pid"; then
-    # 已经退出、只差父进程回收：PID 文件描述的是一个并不在跑的服务，先丢掉再往下走。留给 service_pid 判的话
-    # 它只看 kill -0，会把僵尸当成还活着——有 procfs 时报一条对不上事实的「命令行不匹配」，
-    # 没有 procfs 时命令行校验形同虚设，还会把它当成本服务去停、白等到强杀
-    rm -f "$RUN_DIR/$name.pid"
-    file_pid=""
-  fi
+  # 先看 PID 文件指向的进程是否还在（僵尸算已经退出，这种 PID 文件由 alive_pid 顺手丢掉）。还在、只是命令行不像
+  # 本服务时（疑似 PID 复用，或特征漂移）说不准本服务在不在——那就什么都不删：service_pid 默认会丢弃这种 PID 文件，
+  # 所以把 keep 一并传给它
+  file_pid="$(alive_pid "$RUN_DIR/$name.pid")"
   [[ -z "$file_pid" ]] || was_alive=1
   # service_pid 已含 PID 复用防护：命令行不匹配本服务则告警、输出空串、按未运行处理（PID 文件丢不丢弃见上）
   pid="$(service_pid "$RUN_DIR/$name.pid" "$pattern" "$name" "$was_alive")"
@@ -107,14 +95,15 @@ stop_one() {
       info "$name 无 PID 文件，端口 $port 被 PID $holder 占用（与终端共享进程组，只能杀单进程）..."
       kill -TERM "$holder" 2>/dev/null || true
       sleep 2
-      kill -0 "$holder" 2>/dev/null && kill -KILL "$holder" 2>/dev/null || true
-      # kill 是异步的：刚发完 KILL 就 kill -0，多半还查得到一个正在退出的进程——等它确实消失再报「已停止」
+      pid_running "$holder" && kill -KILL "$holder" 2>/dev/null || true
+      # kill 是异步的：刚发完 KILL 就去看，多半还查得着一个正在退出的进程——等它确实消失再报「已停止」。
+      # pid_running 把僵尸算作已经不在：被杀的监听者若成了僵尸（父进程还没回收），它的端口早就放掉了
       local waited=0
-      while ! is_gone "$holder" && (( waited < 3 )); do
+      while pid_running "$holder" && (( waited < 3 )); do
         sleep 1
         waited=$((waited + 1))
       done
-      if ! is_gone "$holder"; then
+      if pid_running "$holder"; then
         # 没停掉（不可中断 / 无权限）：不能报「已停止」，模式记录也得留着——服务其实还在
         fail "PID $holder 未退出，模式记录已保留——请手动检查：ps -o pid,stat,cmd -p $holder"
         return 1
