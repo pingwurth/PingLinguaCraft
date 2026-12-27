@@ -31,8 +31,9 @@ export const SKIP_OFF_LINUX = process.platform === 'linux' ? false : '需要 Lin
 export const writePid = (pidfile, pid) => writeFileSync(pidfile, `${pid}\n`);
 
 /**
- * 非法的 PID / 进程组号样本：lib.sh 里带入参校验的函数（alive_pid、pid_running、group_alive）对它们一律
- * 判「不在」。0 最危险：kill -0 0 查的是调用方自己的进程组，恒真；负数会被当成进程组号
+ * 非法的 PID / 进程组号样本：lib.sh 里对入参做纯数字校验的函数——pid_running、group_alive、group_pids——
+ * 对它们一律判「不在 / 没有这一组」。0 最危险：kill -0 0 查的是调用方自己的进程组，恒真；负数会被当成进程组号。
+ * alive_pid 不在其列：它的入参是 PID 文件路径，读出内容、去掉空白之后才交给 pid_running（文件里写「 1」会被规整成 1）
  */
 export const BAD_PIDS = ['0', '', '-1', 'abc', '1x', ' 1'];
 
