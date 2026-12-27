@@ -53,7 +53,14 @@ stop_one() {
   # （疑似 PID 复用，或特征漂移）说不准本服务在不在——那就什么都不删：service_pid 默认会丢弃这种 PID 文件，
   # 所以把 keep 一并传给它（进程已经不在的照旧丢弃）
   file_pid="$(alive_pid "$RUN_DIR/$name.pid" 1)"
-  [[ -z "$file_pid" ]] || is_gone "$file_pid" || was_alive=1
+  if [[ -n "$file_pid" ]] && is_gone "$file_pid"; then
+    # 已经退出、只差父进程回收：PID 文件描述的是一个并不在跑的服务，先丢掉再往下走。留给 service_pid 判的话
+    # 它只看 kill -0，会把僵尸当成还活着——有 procfs 时报一条对不上事实的「命令行不匹配」，
+    # 没有 procfs 时命令行校验形同虚设，还会把它当成本服务去停、白等到强杀
+    rm -f "$RUN_DIR/$name.pid"
+    file_pid=""
+  fi
+  [[ -z "$file_pid" ]] || was_alive=1
   # service_pid 已含 PID 复用防护：命令行不匹配本服务则告警、输出空串、按未运行处理（PID 文件丢不丢弃见上）
   pid="$(service_pid "$RUN_DIR/$name.pid" "$pattern" "$name" "$was_alive")"
   if [[ -n "$pid" ]]; then

@@ -16,9 +16,8 @@ import { createServer as createTcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { LIB } from './lib-test-helpers.mjs';
 
-const LIB = fileURLToPath(new URL('../../../scripts/lib.sh', import.meta.url));
 /** wait_http 有 curl 用 curl，没有则回退 /dev/tcp 连通性探测（一连上就算就绪）——依赖「连上但不应答」的用例只在有 curl 时成立 */
 const HAS_CURL = spawnSync('bash', ['-c', 'command -v curl >/dev/null 2>&1']).status === 0;
 /** 毫秒；「立刻返回」指远小于给定的时限（时限给的 30 秒，等满的话不会低于它） */

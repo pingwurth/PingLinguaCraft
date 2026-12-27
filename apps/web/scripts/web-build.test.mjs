@@ -14,9 +14,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, w
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { LIB } from './lib-test-helpers.mjs';
 
-const LIB = fileURLToPath(new URL('../../../scripts/lib.sh', import.meta.url));
 const T0 = new Date('2026-01-01T00:00:00Z');
 const at = (seconds) => new Date(T0.getTime() + seconds * 1000);
 
