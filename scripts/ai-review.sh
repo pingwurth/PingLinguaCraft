@@ -73,8 +73,8 @@ OK_STATUSES="complete completed"
 # ocr 的会话存储目录（ocr 帮助文档写明的固定位置，可按上面的环境变量覆盖）：
 # --staged 清理会话时，用它找该会话留下的空目录。目录里找不到只会提示、不会误删别的东西
 SESSIONS_DIR="${OCR_SESSIONS_DIR:-$HOME/.opencodereview/sessions}"
-# 去掉结尾的斜杠：只为提示里显示得一致——这个值只出现在提示文案里，不参与比较
-# （存储根目录不会被 rmdir，靠的是下面找会话文件时限定在它下面一层）
+# 去掉结尾的斜杠：下面的护栏靠「SESSIONS_DIR != /」拦住填成根目录的配置，写成 // 的话不去斜杠就拦不住，
+# find 会扫全盘。存储根目录不会被 rmdir 是另一回事：会话文件限定在它下面一层找（见下）
 while [[ "$SESSIONS_DIR" != / && "$SESSIONS_DIR" == */ ]]; do SESSIONS_DIR="${SESSIONS_DIR%/}"; done
 # 钩子环境变量剥离清单（单一来源）：pre-commit 会导出 GIT_DIR / GIT_INDEX_FILE / GIT_WORK_TREE，
 # 它们优先级高于 git -C，ocr 又会校验「能否复现当前 Git 视图」——凡调快照仓库的 git 与
