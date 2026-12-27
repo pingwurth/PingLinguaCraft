@@ -318,8 +318,11 @@ if session_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))
       archive_path=""
       # --staged 的会话挂在快照仓库名下，而快照目录随脚本退出被删：ocr 只要求该路径存在，
       # 所以导出前先把它建回来（空目录即可）；不带 --repo 按当前目录找，永远找不到
-      manual_export="ocr session export${export_repo[@]+ "${export_repo[@]}"} $session_id"
-      [[ "$mode" != "staged" ]] || manual_export="mkdir -p $snap_dir && $manual_export"
+      if [[ "$mode" == "staged" ]]; then
+        manual_export="mkdir -p '$snap_dir' && ocr session export --repo '$snap_dir' $session_id"
+      else
+        manual_export="ocr session export $session_id"
+      fi
       warn "HTML 报告归档失败（不影响审查结论），可手动导出：$manual_export"
     fi
   fi

@@ -135,6 +135,8 @@ show_status() {
 # 停全部：两个服务逐个尝试，最后统一以非零退出——它们彼此独立，不该因为 web 停不掉
 # （set -e 下 stop_one 的非零返回会让脚本当场退出）就连 engine 也不停。只停单个服务时
 # 保持原样：停不掉就以非零退出，调用方多是 `stop.sh web && start.sh …` 这样的串联
+# 注意：作 `||` 左操作数的函数，体内的 set -e 整体失效（bash 的既定语义）。stop_one 里「没停掉」
+# 都由显式 return 1 表达，不受影响；变的只有清理动作（删 PID 文件 / 模式记录）失败时不再中止脚本
 case "${1:-all}" in
   all)    rc=0
           stop_one web "$WEB_PORT" "$WEB_PATTERN" || rc=1
