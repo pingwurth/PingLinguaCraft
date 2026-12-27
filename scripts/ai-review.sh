@@ -11,7 +11,7 @@
 #           --no-verify（绕过整个 pre-commit 钩子，本脚本无从感知、不会留痕）。
 #
 # 自动归档：每次审查成功后，将完整 HTML 报告归档到 ~/.pinglc/reviews/
-#           （命名：时间戳[-commit短哈希|-from分支].html），仅保留最近 ARCHIVE_KEEP 份；
+#           （命名：时间戳[-staged|-commit短哈希|-from分支].html），仅保留最近 ARCHIVE_KEEP 份；
 #           归档失败不影响审查结论（非致命）。
 #
 # 降级原则：AI 层是「增强」而非「硬依赖」——ocr 未安装、provider 未配置、
@@ -166,7 +166,8 @@ if (( mode_cnt > 1 )); then
   exit 2
 fi
 target=()         # 追加到 ocr review 的目标参数（--commit / --repo / --from / --to）
-archive_tag=""    # 归档文件名后缀（--commit / --from 模式）
+archive_tag=""    # 归档文件名后缀（--staged / --commit / --from 模式）
+export_repo=()    # 归档导出时定位会话的仓库参数：ocr 按仓库目录分目录存会话，--staged 的会话挂在快照仓库名下
 scope_desc="工作区变更（staged+unstaged+untracked）"  # 启动日志里的审查范围描述
 from_ref=""       # --from 的源 ref（--to 展示用）
 to_ref=""         # --to 的目标 ref（重复出现即参数误用）
@@ -222,6 +223,10 @@ while [[ $# -gt 0 ]]; do
       fi
       info "--staged 模式：已构造暂存快照仓库 $snap_dir（未暂存的 WIP 不入审）"
       target=(--repo "$snap_dir")
+      # 会话存在快照仓库名下：归档导出得指同一个仓库目录，按当前目录找会报 no such file——
+      # 此前 --staged 的报告因此每次都「归档失败」，回看目录里从没有过暂存区审查的报告
+      export_repo=(--repo "$snap_dir")
+      archive_tag="-staged"
       scope_desc="暂存区快照（vs HEAD）"
       mode=staged
       shift 1
@@ -304,13 +309,18 @@ if session_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))
   else
     # 文件名带 PID 防同秒碰撞（批量提交时两次审查落在同一秒会互相截断）
     archive_path="$ARCHIVE_DIR/$(date +%Y%m%d-%H%M%S)-$$${archive_tag}.html"
-    if ${EXPORT_TO[@]+"${EXPORT_TO[@]}"} "${clean_git_env[@]}" ocr session export "$session_id" >"$archive_path" 2>/dev/null; then
+    # 导出必须在快照目录还在时做（它由 EXIT trap 清理）：ocr 只要该路径存在就能定位会话
+    if ${EXPORT_TO[@]+"${EXPORT_TO[@]}"} "${clean_git_env[@]}" ocr session export ${export_repo[@]+"${export_repo[@]}"} "$session_id" >"$archive_path" 2>/dev/null; then
       # 按修改时间保留最近 ARCHIVE_KEEP 份，删除更旧归档（|| true 防空目录 glob 失败触发 set -e）
       ls -1t "$ARCHIVE_DIR"/*.html 2>/dev/null | tail -n +"$((ARCHIVE_KEEP + 1))" | while read -r f; do rm -f "$f"; done || true
     else
       rm -f "$archive_path"
       archive_path=""
-      warn "HTML 报告归档失败（不影响审查结论），可手动导出：ocr session export $session_id"
+      # --staged 的会话挂在快照仓库名下，而快照目录随脚本退出被删：ocr 只要求该路径存在，
+      # 所以导出前先把它建回来（空目录即可）；不带 --repo 按当前目录找，永远找不到
+      manual_export="ocr session export${export_repo[@]+ "${export_repo[@]}"} $session_id"
+      [[ "$mode" != "staged" ]] || manual_export="mkdir -p $snap_dir && $manual_export"
+      warn "HTML 报告归档失败（不影响审查结论），可手动导出：$manual_export"
     fi
   fi
 fi
