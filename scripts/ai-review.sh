@@ -341,21 +341,25 @@ if IFS='|' read -r session_id session_status _ <<<"$(python3 -c 'import json,sys
     # 这个会话的存储位置（ocr 按仓库路径转写目录名，不去猜它）：删完会话后好把它留下的目录收掉。
     # 只有 --staged 要删会话，别的模式不找。会话文件就在「存储目录 / 仓库目录 / <id>.jsonl」这一层：限定深度，
     # 存储目录也得确实是个目录才找——OCR_SESSIONS_DIR 填成 / 这类配置失误不至于扫全盘。
-    # 会话 id 是 UUID，正常只有一个匹配；同名的不止一个时不猜是哪个
-    session_files=""
+    # 会话 id 是 UUID，正常只有一个匹配；同名的不止一个时不猜是哪个。
+    # sessions_unusable：存储目录不可用所以没找——那是这边的配置问题，不是 ocr 的存储布局变了，提示时得分开说
+    session_files="" sessions_unusable=""
     if [[ -d "$SESSIONS_DIR" && "$SESSIONS_DIR" != / ]]; then
       session_files="$(find "$SESSIONS_DIR" -mindepth 2 -maxdepth 2 -type f -name "$session_id.jsonl" 2>/dev/null || true)"
+    else
+      sessions_unusable=1
     fi
     session_file="$session_files"
     [[ "$session_file" != *$'\n'* ]] || session_file=""
     # 删除这个会话的命令（会话留在那儿的时候给用户）。只按 id：实测可用，ocr 跨仓库查找会话。
-    # ocr 只删会话文件、不删目录：找到会话文件时把收目录也带上，照着敲完不留空壳
-    manual_rm="ocr session rm --yes '$session_id'${session_file:+; rmdir '$(dirname "$session_file")'}"
+    # ocr 只删会话文件、不删目录：找到会话文件时把收目录也带上，照着敲完不留空壳。
+    # rmdir 的失败不出声（目录已经不在、或者非空）：否则重复敲一遍会冒出一条 rmdir 的报错，像是清理本身坏了
+    manual_rm="ocr session rm --yes '$session_id'${session_file:+; rmdir '$(dirname "$session_file")' 2>/dev/null || true}"
     # 归档没成时会话也就不会清理（见下）：除了导出命令，把删除命令也一并给出，别让它在后台悄悄堆积
     kept="；审查会话已保留——要报告可手动导出：$manual_export；不需要了就删：$manual_rm"
   else
     manual_export="ocr session export '$session_id' -o '/tmp/$session_id.html'"
-    manual_rm="" session_files="" session_file=""
+    manual_rm="" session_files="" session_file="" sessions_unusable=""
     kept="，可手动导出：$manual_export"
   fi
   if ! mkdir -p "$ARCHIVE_DIR" 2>/dev/null; then
@@ -382,15 +386,17 @@ if IFS='|' read -r session_id session_status _ <<<"$(python3 -c 'import json,sys
           if [[ -z "$session_file" ]]; then
             if [[ -n "$session_files" ]]; then
               warn "同名会话文件不止一个，不猜是哪个、目录未收：$(printf '%s' "$session_files" | tr '\n' ' ')"
+            elif [[ -n "$sessions_unusable" ]]; then
+              warn "会话存储目录不可用（$SESSIONS_DIR 不是目录，或就是 /），没定位本次审查的会话文件、没收它留下的空目录——OCR_SESSIONS_DIR 配置有误？"
             else
               # 删会话本身不靠这份定位，收空目录才靠它：找不到就明说，别让目录重新悄悄堆积
               warn "没找到本次审查的会话文件，它所在的空目录可能留在 $SESSIONS_DIR 下（ocr 的会话存储布局变了？）"
             fi
           fi
-          # ocr 只删会话文件、不删目录：把它留下的空目录一并收掉。rmdir 对非空目录无效；
-          # 会话存储根目录本身永不删（万一哪天 ocr 把会话文件直接放在根目录下）。
+          # ocr 只删会话文件、不删目录：把它留下的空目录一并收掉。rmdir 对非空目录无效。
+          # 目标只会是存储目录下面一层的仓库目录，不会是存储根目录本身：会话文件是上面限定深度找到的。
           # 收不掉就明说——否则目录重新悄悄堆积时，文末那行「审查会话已删除」反而像一切正常
-          if [[ -n "$session_file" && "$(dirname "$session_file")" != "$SESSIONS_DIR" ]]; then
+          if [[ -n "$session_file" ]]; then
             rmdir "$(dirname "$session_file")" 2>/dev/null || true
             if [[ -d "$(dirname "$session_file")" ]]; then
               warn "会话文件已删，但目录 $(dirname "$session_file") 没能收掉（里面还有别的文件？），可能需要手动清理"
