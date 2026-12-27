@@ -124,22 +124,22 @@ test(
   'wait_service：连接被接受却一直不应答 → 仍按时限返回（时限是墙钟秒数，不是轮数）',
   { skip: HAS_CURL ? false : '需要 curl：没有 curl 时 wait_http 走 /dev/tcp 连通性探测，一连上就算就绪' },
   async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pinglc-wait-service-'));
-  const sleeper = spawn('sleep', ['60'], { stdio: 'ignore' });
-  // 只接受连接、永不应答的 TCP 服务：curl 每次都要等满自己的 2 秒才放弃
-  const server = createTcpServer();
-  try {
-    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const pidfile = join(dir, 'service.pid');
-    writePid(pidfile, sleeper.pid);
-    const { status, elapsedMs } = await waitService(`http://127.0.0.1:${server.address().port}`, pidfile, 2);
-    assert.equal(status, 1);
-    assert.ok(elapsedMs < 5_000, `时限 2 秒就该在几秒内返回，实际 ${elapsedMs}ms（按轮数计时会是 6 秒）`);
-  } finally {
-    server.close();
-    sleeper.kill();
-    rmSync(dir, { recursive: true, force: true });
-  }
+    const dir = mkdtempSync(join(tmpdir(), 'pinglc-wait-service-'));
+    const sleeper = spawn('sleep', ['60'], { stdio: 'ignore' });
+    // 只接受连接、永不应答的 TCP 服务：curl 每次都要等满自己的 2 秒才放弃
+    const server = createTcpServer();
+    try {
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const pidfile = join(dir, 'service.pid');
+      writePid(pidfile, sleeper.pid);
+      const { status, elapsedMs } = await waitService(`http://127.0.0.1:${server.address().port}`, pidfile, 2);
+      assert.equal(status, 1);
+      assert.ok(elapsedMs < 5_000, `时限 2 秒就该在几秒内返回，实际 ${elapsedMs}ms（按轮数计时会是 6 秒）`);
+    } finally {
+      server.close();
+      sleeper.kill();
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
 );
 

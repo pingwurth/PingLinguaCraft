@@ -10,7 +10,8 @@
 #      进程组；校验不过则丢弃 PID 文件并告警
 #   3) PID 文件丢失但端口仍被占用时，回退按端口探测 PID：监听者所在进程组的组长命中
 #      本服务特征才整组终止，否则只杀监听者单进程（防波及终端会话）
-#   4) 停掉 web 后连运行模式记录（web.mode）一并清除：它只描述「正在跑的服务是什么模式」
+#   4) 确认 web 已经不在（停掉了、或本来就不在运行）后，连运行模式记录（web.mode）一并清除：
+#      它只描述「正在跑的服务是什么模式」。停不掉（强杀后仍存活）时保留
 #
 # 用法：
 #   ./scripts/stop.sh            # 停止全部（web + engine）
@@ -27,6 +28,11 @@ info() { printf '\033[1;34m[停止]\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m[已停止]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[未运行]\033[0m %s\n' "$*"; }
 
+# ---- 清掉运行模式记录（只有 web 有）：仅在确认本服务已经不在时调用 ----
+# 它只描述「正在跑的服务是什么模式」。服务其实还在（比如强杀后仍存活）时不能清——那会让随后的
+# start.sh 把它当成「模式未知」的实例
+forget_mode() { rm -f "$RUN_DIR/$1.mode"; }
+
 # ---- 停止单个服务：$1=服务名 $2=端口 $3=进程特征正则（组杀前校验用）----
 stop_one() {
   local name="$1" port="$2" pattern="$3" pid
@@ -40,14 +46,10 @@ stop_one() {
       info "$name 强杀后仍存活，请手动检查：ps -o pgid= -p $pid"
       return 1
     fi
-    rm -f "$RUN_DIR/$name.pid" "$RUN_DIR/$name.mode"   # 模式记录（只有 web 有）随服务一起清
+    rm -f "$RUN_DIR/$name.pid"
+    forget_mode "$name"
     return 0
   fi
-
-  # 走到这里说明按 PID 文件已经找不到本服务（文件不在，或它指向的进程不是本服务）：不管端口那边是什么情况，
-  # 模式记录都已失效——它只描述「正在跑的服务是什么模式」。统一在这里清，三条分支（端口空闲 / 端口被
-  # 不认识的进程占着 / 按端口回收）都不留一个描述着「并不在跑的服务」的文件
-  rm -f "$RUN_DIR/$name.mode"
 
   # 回退：PID 文件不在，但端口仍被占用——校验进程特征后终止
   # 安全约束：监听端口的往往是组长派生的子 / 孙进程（start.sh 拉起的服务：
@@ -61,6 +63,7 @@ stop_one() {
   if [[ -n "$holder" ]]; then
     if ! pid_matches "$holder" "$pattern"; then
       warn "端口 $port 被 PID $holder 占用但特征不匹配（非本脚本管理的服务），不动它——请自行确认后处理"
+      forget_mode "$name"   # 占用者不是本服务：本服务确实不在
       return 0
     fi
     leader="$(pgid_of "$holder")"
@@ -70,6 +73,7 @@ stop_one() {
       info "$name 无 PID 文件，端口 $port 被 PID $holder 占用（组长命令行命中本服务特征），按组终止 ..."
       if kill_group "$holder"; then
         ok "$name（按端口清理 PID $holder）"
+        forget_mode "$name"
       else
         warn "PID $holder 强杀后仍存活，请手动检查"
         return 1
@@ -80,11 +84,13 @@ stop_one() {
       sleep 2
       kill -0 "$holder" 2>/dev/null && kill -KILL "$holder" 2>/dev/null || true
       ok "$name（单进程清理 PID $holder；其子进程请用 ps --ppid $holder 确认）"
+      forget_mode "$name"
     fi
     return 0
   fi
 
   warn "$name（本机无运行实例）"
+  forget_mode "$name"
 }
 
 # ---- 查看运行状态 ----
