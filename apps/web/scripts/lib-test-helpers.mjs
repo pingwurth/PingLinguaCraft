@@ -4,6 +4,11 @@
  * 为什么存在：lib.sh 在测试里的路径原先在每个测试文件里各写一份（从本目录数三层上去），多一个测试
  * 文件就多一份，lib.sh 挪了位置就得改几处。收在这里，只此一处。
  * 造样本进程的几个函数也在这里：测「进程 / 进程组还在不在」离不开「确实活着」「已经退出」「只剩僵尸」三种样本。
+ * 导出一览：
+ *   LIB（lib.sh 的路径）、runLib（起 bash source 它再执行一段片段）
+ *   造样本 / 对照：freePort（没人监听的端口）、psState（ps 眼里的状态）、writePid（写 PID 文件）、
+ *                 BAD_PIDS（非法的 PID / 进程组号样本）、firstNumber / until / startZombie（造一个僵尸）
+ *   SKIP_OFF_LINUX（依赖 procfs 或 ps 报得出僵尸状态的用例在别的平台上的跳过理由）
  */
 
 import assert from 'node:assert/strict';
@@ -24,6 +29,12 @@ export const SKIP_OFF_LINUX = process.platform === 'linux' ? false : '需要 Lin
  * @param {number} pid     进程 PID
  */
 export const writePid = (pidfile, pid) => writeFileSync(pidfile, `${pid}\n`);
+
+/**
+ * 非法的 PID / 进程组号样本：lib.sh 里带入参校验的函数（alive_pid、pid_running、group_alive）对它们一律
+ * 判「不在」。0 最危险：kill -0 0 查的是调用方自己的进程组，恒真；负数会被当成进程组号
+ */
+export const BAD_PIDS = ['0', '', '-1', 'abc', '1x', ' 1'];
 
 /**
  * 起 bash source 真实的 lib.sh，执行一段 shell 片段，同步等它结束

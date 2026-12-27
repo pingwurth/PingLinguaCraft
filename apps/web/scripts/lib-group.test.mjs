@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { SKIP_OFF_LINUX, firstNumber, psState, runLib, startZombie, until } from './lib-test-helpers.mjs';
+import { BAD_PIDS, SKIP_OFF_LINUX, firstNumber, psState, runLib, startZombie, until } from './lib-test-helpers.mjs';
 
 /** 毫秒。「不白等」指远小于 kill_group 等 TERM 的 10 秒 */
 const QUICK_MS = 5_000;
@@ -74,9 +74,8 @@ async function startGroup() {
   }
 }
 
-test('group_alive：入参不是正整数（0、空串、负数、非数字）一律当「没有这一组」', () => {
-  // 0 最危险：kill -0 -- -0 查的是调用方自己的进程组，恒真
-  for (const value of ['0', '', '-1', 'abc', '1x']) {
+test('group_alive：入参不是正整数一律当「没有这一组」', () => {
+  for (const value of BAD_PIDS) {
     assert.notEqual(runLib('group_alive "$1"', value).status, 0, `入参 [${value}]`);
   }
   assert.equal(runLib('group_pids "$1" | wc -l', '0').out, '0', '入参 0 时 group_pids 不该列出任何成员');

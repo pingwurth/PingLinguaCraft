@@ -8,7 +8,7 @@
  * 僵尸手工造不出来（要一个不回收子进程的父进程），所以在这里造（lib-test-helpers.mjs 的 startZombie）。
  * 做法：起 bash source 真实的 lib.sh 调函数，对照组是 ps；被查的只有本文件自己拉起的进程。
  * 僵尸相关的三条只在 Linux 上跑：pid_running 靠 ps 报出的 Z 判僵尸，别的平台 ps 报不出状态时它退回只看
- * kill -0（僵尸算还在），那不是回归，是设计如此。
+ * kill -0（僵尸算还在），那不是回归，是设计如此。第一条（活着 / 已经不在 / 入参校验）在哪个平台都成立，不跳过。
  */
 
 import assert from 'node:assert/strict';
@@ -17,7 +17,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { SKIP_OFF_LINUX, freePort, psState, runLib, startZombie, writePid } from './lib-test-helpers.mjs';
+import { BAD_PIDS, SKIP_OFF_LINUX, freePort, psState, runLib, startZombie, writePid } from './lib-test-helpers.mjs';
 
 /** 毫秒。「立刻返回」指远小于给定的时限（时限给的 30 秒，等满的话不会低于它） */
 const QUICK_MS = 5_000;
@@ -28,12 +28,11 @@ const QUICK_MS = 5_000;
  */
 const tmpDir = () => mkdtempSync(join(tmpdir(), 'pinglc-lib-pid-'));
 
-test('pid_running / alive_pid：还活着的进程算在、输出它的 PID；已经不在的算不在、失效文件顺手清掉', () => {
+test('pid_running：入参不是正整数一律当「不在」；活着算在、已经不在算不在；alive_pid 据此输出 PID、清失效文件', () => {
   const dir = tmpDir();
   const sleeper = spawn('sleep', ['30'], { stdio: 'ignore' });
   try {
-    // 入参不是正整数一律当「不在」：0 最危险，kill -0 0 查的是调用方自己的进程组，恒真
-    for (const value of ['0', '', '-1', 'abc', '1x']) {
+    for (const value of BAD_PIDS) {
       assert.equal(runLib('pid_running "$1"', value).status, 1, `入参 [${value}]`);
     }
     // 一个确实已经不存在的 PID：让它把自己的 PID 写出来后立刻退出，同步等到它被回收
